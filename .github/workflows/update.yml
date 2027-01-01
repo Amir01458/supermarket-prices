@@ -1,0 +1,76 @@
+# Twice a day: bring back the published data, update it, publish it again.
+name: Update prices
+on:
+  schedule: # UTC. Shufersal publishes at about 03:00 Israel time, and Osher Ad at about 14:00.
+    - cron: "41 4 * * *"
+    - cron: "23 13 * * *"
+  workflow_dispatch:
+    inputs:
+      approve:
+        description: Accept a big drop in these branches, e.g. ramilevy-005,shufersal-012
+        default: ""
+      first:
+        description: Start from nothing. Only before anything was published
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  issues: write
+concurrency: update
+env:
+  SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/v1
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m unittest discover -t . -s tests -b
+      - name: Bring back the published data
+        if: ${{ !inputs.first }}
+        run: python -m etl.site restore "$SITE" --out site/v1
+      # A chain that fails keeps its old files. The report below says when that lasts too long.
+      - name: Download today's prices
+        run: python -m etl.run --out site/v1 --approve "$APPROVE"
+        env:
+          APPROVE: ${{ inputs.approve }}
+        continue-on-error: true
+      - run: python -m etl.site report --out site/v1
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          retention-days: 7
+      - id: publish
+        uses: actions/deploy-pages@v4
+      # This commit also keeps the schedule alive: GitHub stops it after 60 quiet days.
+      - name: Save the status page
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add STATUS.md
+          git commit -qm "Status of the data" && git pull -q --rebase && git push -q
+      # GitHub sends the owner an email when an issue is opened.
+      - name: Tell the owner when something needs attention
+        if: always()
+        run: |
+          [ "$RESULT" = success ] || echo "- העדכון עצמו נכשל: $RUN" >> problems.md
+          gh label create data --force > /dev/null
+          open=$(gh issue list --label data --state open --json number -q '.[0].number')
+          if [ -s problems.md ]; then
+            [ -n "$open" ] || gh issue create --title "המחירים צריכים בדיקה" --body-file problems.md --label data --assignee "$OWNER"
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "הכול עודכן."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RESULT: ${{ job.status }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -1,0 +1,149 @@
+"""Turn parsed rows into the SQLite files the phone downloads."""
+import gzip
+import hashlib
+import json
+import os
+import sqlite3
+from datetime import date, timedelta
+from pathlib import Path
+
+MAX_DROP_PERCENT = 30
+FORGET_AFTER_DAYS = 180
+
+# The phone reads files of this format from /v1/. A change that an older app would
+# misread goes to a new folder, and the old folder is kept up for the apps that use it.
+FORMAT = 1
+
+STORE_SCHEMA = """
+CREATE TABLE meta(file_time TEXT, promos_known INTEGER);
+CREATE TABLE prices(key TEXT PRIMARY KEY, price INTEGER, last_sale TEXT, gone_since TEXT)
+    WITHOUT ROWID;
+CREATE TABLE promos(id INTEGER PRIMARY KEY, ext_id TEXT, kind TEXT NOT NULL,
+    description TEXT, min_qty NUMERIC, price INTEGER, rate INTEGER, max_qty TEXT,
+    redemption_limit TEXT, club TEXT, start TEXT, end TEXT, min_purchase INTEGER);
+CREATE TABLE promo_items(key TEXT, promo INTEGER, PRIMARY KEY(key, promo)) WITHOUT ROWID;
+"""
+CATALOG_SCHEMA = """
+CREATE TABLE products(key TEXT PRIMARY KEY, code TEXT, name TEXT, maker TEXT,
+    qty TEXT, unit TEXT, weighted INTEGER) WITHOUT ROWID;
+CREATE TABLE stores(chain TEXT, store TEXT, name TEXT, address TEXT, city TEXT,
+    online INTEGER, lat REAL, lon REAL, found_by TEXT, PRIMARY KEY(chain, store)) WITHOUT ROWID;
+CREATE TABLE towns(name TEXT PRIMARY KEY, lat REAL, lon REAL, size INTEGER) WITHOUT ROWID;
+CREATE TABLE chains(chain TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
+"""
+PRODUCT_COLS = ("key", "code", "name", "maker", "qty", "unit", "weighted")
+STORE_COLS = ("chain", "store", "name", "address", "city", "online")
+
+
+def write_atomic(path: Path, data: bytes):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def save_db(path: Path, schema: str, tables: dict) -> dict:
+    db = sqlite3.connect(":memory:")
+    db.executescript(schema)
+    for table, rows in tables.items():
+        if rows:
+            marks = ",".join("?" * len(rows[0]))
+            db.executemany(f"INSERT INTO {table} VALUES({marks})", rows)
+    db.commit()
+    db.execute("VACUUM")
+    data = gzip.compress(db.serialize(), 9, mtime=0)
+    db.close()
+    write_atomic(path, data)
+    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def open_db(path: Path):
+    if not path.exists():
+        return None
+    db = sqlite3.connect(":memory:")
+    db.deserialize(gzip.decompress(path.read_bytes()))
+    return db
+
+
+def dropped_too_far(before: int, now: int) -> bool:
+    return (before - now) * 100 > before * MAX_DROP_PERCENT
+
+
+def merge_gone(items: dict, path: Path, day: str) -> list:
+    """Current rows, plus products that used to be here, with the day they left."""
+    rows = {k: (k, i["price"], i["last_sale"], None) for k, i in items.items()}
+    old = open_db(path)
+    if old:
+        oldest = (date.fromisoformat(day) - timedelta(days=FORGET_AFTER_DAYS)).isoformat()
+        for key, last_sale, gone in old.execute("SELECT key,last_sale,gone_since FROM prices"):
+            gone = gone or day
+            if key not in rows and gone >= oldest:
+                rows[key] = (key, None, last_sale, gone)
+        old.close()
+    return [rows[k] for k in sorted(rows)]
+
+
+def save_store(path: Path, items: dict, promos: list | None, file_time: str) -> dict:
+    """promos is None when they could not be read, which is not the same as having none."""
+    promo_rows, link_rows = [], []
+    for n, p in enumerate(promos or [], 1):
+        promo_rows.append((n, p["ext_id"], p["kind"], p["description"], p["min_qty"],
+                           p["price"], p["rate"], p["max_qty"], p["limit"], p["club"],
+                           p["start"], p["end"], p["min_purchase"]))
+        link_rows += [(k, n) for k in p["keys"]]
+    return save_db(path, STORE_SCHEMA, {
+        "meta": [(file_time, int(promos is not None))],
+        "prices": merge_gone(items, path, file_time[:10]),
+        "promos": promo_rows, "promo_items": sorted(link_rows)})
+
+
+def with_place(row: tuple, places: dict) -> tuple:
+    """City code to name, and the position if etl.locate found one."""
+    chain, store, name, address, city, online = row[:6]
+    sid = f"{chain}-{store}"
+    city = places["towns_of"].get(sid) or places["cities"].get(city, "" if city.isdigit() else city)
+    return (chain, store, name, address, city, online, *places["stores"].get(sid, (None, None, None)))
+
+
+def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict:
+    """Add to the existing catalog. A product or branch is never dropped here."""
+    merged, branches, names = {}, {}, {}
+    places = json.loads(Path(__file__).with_name("places.json").read_text("utf-8"))
+    old = open_db(path)
+    if old:
+        merged = {r[0]: r for r in old.execute("SELECT * FROM products")}
+        branches = {r[:2]: r for r in old.execute("SELECT * FROM stores")}
+        names = dict(old.execute("SELECT * FROM chains"))
+        old.close()
+    for key, p in products.items():
+        row = tuple(p[c] for c in PRODUCT_COLS)
+        # Chains shorten names differently; the longest says the most.
+        if key not in merged or len(row[2]) > len(merged[key][2]):
+            merged[key] = row
+    for s in stores:
+        branches[(s["chain"], s["store"])] = tuple(s[c] for c in STORE_COLS)
+    names.update(chains)
+    return save_db(path, CATALOG_SCHEMA, {
+        "products": [merged[k] for k in sorted(merged)],
+        "stores": [with_place(branches[k], places) for k in sorted(branches)],
+        "towns": places["towns"],
+        "chains": sorted(names.items())})
+
+
+def load_manifest(out: Path) -> dict:
+    path = out / "manifest.json"
+    if path.exists():
+        return json.loads(path.read_text("utf-8"))
+    return {"catalog": None, "stores": {}}
+
+
+def index(manifest: dict) -> dict:
+    """The little that a phone needs: which files there are, and when one has changed."""
+    return {"format": FORMAT, "catalog": manifest["catalog"]["sha256"][:12],
+            "stores": {s: e["sha256"][:12] for s, e in sorted(manifest["stores"].items()) if "sha256" in e}}
+
+
+def save_manifest(out: Path, manifest: dict):
+    write_atomic(out / "index.json", json.dumps(index(manifest), separators=(",", ":")).encode())
+    write_atomic(out / "manifest.json",
+                 json.dumps(manifest, ensure_ascii=False, indent=1, sort_keys=True).encode())
