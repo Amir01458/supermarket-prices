@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from etl import build, run, site
+from etl.sources import CHAINS
 from tests.test_etl import FakeSource, MILK, TUNA, item, prices
 
 NOW = datetime(2027, 1, 1, 8, 0)
@@ -56,7 +57,7 @@ class Site(unittest.TestCase):
     def manifest(self, **status):
         ok = {"status": "ok", "note": None, "file_time": "2027-01-01T03:00:00"}
         return {"stores": {f"{c}-{n:03}": {**ok, **status.get(f"{c}_{n}", {})}
-                           for c in ("shufersal", "ramilevy", "osherad") for n in range(1, 11)}}
+                           for c in CHAINS for n in range(1, 11)}}
 
     def test_all_well(self):
         page, problems = site.report(self.manifest(), NOW)
@@ -69,6 +70,14 @@ class Site(unittest.TestCase):
         self.assertIn("ramilevy-003", page)
         self.assertEqual(problems, "")
         self.assertIn("רמי לוי", site.report(self.manifest(ramilevy_3=old, ramilevy_4=old), NOW)[1])
+
+    def test_branches_that_never_had_prices_are_listed_and_are_not_a_problem(self):
+        none = {"status": "missing", "note": "no price file published", "file_time": None}
+        page, problems = site.report(self.manifest(**{f"politzer_{n}": none for n in range(1, 10)}), NOW)
+        self.assertEqual(problems, "")
+        self.assertIn("| פוליצר | 10 | 1 | 9 |", page)
+        self.assertIn("politzer-003: אין קובץ", page)
+        self.assertIn("פוליצר", site.report(self.manifest(**{f"politzer_{n}": none for n in range(1, 11)}), NOW)[1])
 
     def test_held_branch_needs_attention(self):
         held = {"status": "held", "note": "items fell from 10 to 5"}

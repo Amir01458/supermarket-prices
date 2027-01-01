@@ -28,6 +28,13 @@ BRANDS = {
     "shufersal": r"שופרסל|יש חסד|יש בשכונה|shufersal|super-?sol|supersal",
     "ramilevy": r"רמי לוי|rami ?lev",
     "osherad": r"אושר עד\b|osher ?ad\b",
+    "yohananof": r"יוחננוף|yo[c]?hanan?off?\b",
+    "tivtaam": r"טיב טעם|tiv ?ta'?am\b",
+    "freshmarket": r"פרש ?מרקט|fresh ?market|מחסני מזון(?! לחיות)|טיפ טוב|סופר יודה|super ?yuda",
+    "keshet": r"קשת טעמים|keshet ?te'?amim|קולינריק|kulinarik",
+    "doralon": r"\bam ?[:.-]? ?pm\b|אלונית",
+    "politzer": r"פוליצר|polit?zer",
+    "dabach": r"סאלח דבאח|דבאח (?:מול|ביג|שופ|זול)|(?:^|\s)דבאח\s*$|dabb?ah (?:mall|shop)",
 }
 
 
@@ -121,7 +128,7 @@ def km(a, b):
 
 
 FINALS = str.maketrans("ךםןףץ", "כמנפצ")
-SKIP = {"שדרות", "שד", "רחוב", "רח", "דרך", "סמטת", "פינת", "מרכז", "מסחרי", "קניון", "אזור", "תעשיה",
+SKIP = {"שדרות", "שד", "רחוב", "רח", "דרך", "סמטת", "פינת", "כיכר", "ככר", "מרכז", "מסחרי", "קניון", "אזור", "תעשיה",
         "התעשיה", "איזור", "את", "פארק", "צומת", "מתחם", "סנטר", "שכונה", "שכונת", "שכ",
         "שופרסל", "שלי", "דיל", "אקספרס", "יוניברס", "סניף", "יש", "חסד", "גוד", "מרקט", "סופר",
         "רמי", "לוי", "שיווק", "השקמה", "בשכונה", "אושר", "עד", "בית", "הפירות"}
@@ -130,7 +137,8 @@ SKIP = {w.translate(FINALS).replace("יי", "י").replace("וו", "ו") for w in
 ALIASES = {"תל אביב": "תל אביב יפו", "מודיעין": "מודיעין מכבים רעות", "דרורים": "בני דרור",
            "דאלית אל-כרמל": "דלית אל-כרמל", "עמק חפר": "מועצה אזורית עמק חפר", "צור יגאל": "כוכב יאיר צור יגאל",
            # Trading estates that are not towns: the village next door.
-           "שילת": "מתתיהו", "שער בנימין": "גבע בנימין", "גוש עציון": "אלון שבות"}
+           "שילת": "מתתיהו", "שער בנימין": "גבע בנימין", "גוש עציון": "אלון שבות",
+           "איירפורט סיטי": "כפר טרומן", "דגניה א": "דגניה א'", "צמח": "דגניה ב'", "אשדות יעקב": "אשדות יעקב איחוד"}
 
 def words(text):
     text = re.sub(r"[\"'׳״’`]", "", text or "").translate(FINALS).replace("יי", "י").replace("וו", "ו")
@@ -172,7 +180,7 @@ def likeness(a, b):
 class Finder:
     def __init__(self, towns, inside, streets, shops, houses, villages):
         self.towns, self.inside, self.shops = towns, inside, shops
-        self.villages = {tuple(words(name)): at for name, at in villages.items()}
+        self.villages = {tuple(words(name)): at for name, at in villages.items() if words(name)}
         self.town_words = {w for name in towns for w in words(name)}
         self.streets, self.houses = defaultdict(list), defaultdict(list)
         for name, at in streets:
@@ -200,6 +208,11 @@ class Finder:
         found = self.pieces(name, town)
         first = min(found, key=lambda p: km(town, p))
         return name, [p for p in found if km(first, p) <= 4]
+
+    def street_in_name(self, branch, town):
+        """"ת"א - אחד העם" of a chain that publishes no address. Only the exact name of a street counts."""
+        name = split(" ".join(w for w in words(branch) if w not in self.town_words and w != "תא"))[0]
+        return (name, self.pieces(name, town)) if name and name in self.streets else ((), [])
 
     def house(self, address, town, name, pieces):
         """The middle of the businesses on this street with this number, or up to 6 away from it."""
@@ -237,7 +250,7 @@ class Finder:
             town = self.towns.get(s["city"])
             if not town:
                 continue
-            streets[i] = self.street(s["address"], town)
+            streets[i] = self.street(s["address"], town) if s["address"] else self.street_in_name(s["name"], town)
             near = [x for x in self.shops[s["chain"]] if km(town, x["at"]) < 15 and self.inside[town](x["at"], 1.5)]
             pairs += [(score, x["sure"], i, x) for x in near if (score := self.score(s, streets[i][1], x)) >= 2]
         taken = set()

@@ -57,8 +57,10 @@ def report(manifest: dict, now: datetime) -> tuple:
         old += [f"{s}: {e.get('file_time') or 'אין קובץ'}" for s, e in branches if s not in fresh]
         held += [f"{s}: {e['note']}" for s, e in branches if e["status"] == "held"]
         rows.append(f"| {name} | {len(branches)} | {len(fresh)} | {len(none)} |")
-        if len(fresh) * 100 < len(branches) * ENOUGH_FRESH_PERCENT or not branches:
-            problems.append(f"- {name}: רק ל-{len(fresh)} מתוך {len(branches)} סניפים יש מחירים מ-36 השעות האחרונות.")
+        # Chains list some branches that never had prices: closed, not open yet, or only for pickup.
+        priced = len(branches) - len(none)
+        if len(fresh) * 100 < priced * ENOUGH_FRESH_PERCENT or not priced:
+            problems.append(f"- {name}: רק ל-{len(fresh)} מתוך {priced} סניפים יש מחירים מ-36 השעות האחרונות.")
     if held:
         problems.append("- סניפים שנעצרו כי מספר המוצרים ירד ביותר מ-30%. הם ממשיכים להציג את המחירים הקודמים:")
         problems += [f"  - {h}" for h in held]

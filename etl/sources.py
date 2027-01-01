@@ -106,4 +106,11 @@ CHAINS = {
     "shufersal": ("שופרסל", Shufersal),
     "ramilevy": ("רמי לוי", lambda: Cerberus("RamiLevi")),
     "osherad": ("אושר עד", lambda: Cerberus("osherad")),
+    "yohananof": ("יוחננוף", lambda: Cerberus("yohananof")),
+    "tivtaam": ("טיב טעם", lambda: Cerberus("TivTaam")),
+    "freshmarket": ("פרש מרקט", lambda: Cerberus("freshmarket")),
+    "keshet": ("קשת טעמים", lambda: Cerberus("Keshet")),
+    "doralon": ("AM:PM ודור אלון", lambda: Cerberus("doralon")),
+    "politzer": ("פוליצר", lambda: Cerberus("politzer")),
+    "dabach": ("סאלח דבאח", lambda: Cerberus("SalachD")),
 }

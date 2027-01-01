@@ -113,11 +113,12 @@ def staples() -> list:
     """Goods that each chain, or each supplier, numbers its own way, matched by hand.
 
     "codes" are barcodes, the same everywhere. Otherwise each chain has its codes for
-    goods sold by weight, without the 729000 that all of them start with.
+    goods sold by weight, short ones without the 729000 that they start with. Meat is
+    matched only in chains where all of it is kosher: the files do not say which is.
     """
     rows = []
     for s in json.loads(Path(__file__).with_name("staples.json").read_text("utf-8")):
-        keys = s.get("codes") or [f"{chain}:729000{code}" for chain, codes in s.items()
+        keys = s.get("codes") or [f"{chain}:{'729000' if len(code) == 7 else ''}{code}" for chain, codes in s.items()
                                   if isinstance(codes, list) for code in codes]
         rows.append((s["name"], s.get("also", ""), int("codes" not in s), ",".join(keys)))
     return rows

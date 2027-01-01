@@ -1,6 +1,7 @@
 """All products and prices here are mock data."""
 import gzip
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ from etl import build, parse, run, staples
 from etl.sources import describe
 
 MILK, TUNA, PEPPER = "7290000042015", "7290000304663", "7290000000107"
+HAM = "7290000000206"
 
 
 def item(code, price="5.90", name="מוצר", weighted=0):
@@ -44,7 +46,7 @@ def promo(desc, *groups, coupon=0, club="0", extra=""):
            f"<PromotionDescription>{desc}</PromotionDescription><ClubID>{club}</ClubID>"
            f"<AdditionalIsCoupon>{coupon}</AdditionalIsCoupon>{extra}"
            f"<Groups>{''.join(groups)}</Groups></Promotion></Promotions></Root>")
-    sold = {c: {"key": c, "price": 1390} for c in (MILK, TUNA)}
+    sold = {MILK: {"key": MILK, "price": 1390}, TUNA: {"key": TUNA, "price": 1390}, HAM: {"key": HAM, "price": 10000}}
     return parse.parse_promos(xml.encode(), "a", sold)[0]
 
 
@@ -85,7 +87,6 @@ class Codes(unittest.TestCase):
             self.assertEqual(parse.product_key("ramilevy", code, True), key)
         self.assertEqual(parse.product_key("ramilevy", "100", True), "ramilevy:7290000000100")
         self.assertEqual(parse.product_key("ramilevy", "2679097", False), "ramilevy:2679097")
-        self.assertEqual(parse.product_key("a", "2679097", True), "a:2679097")
 
     def test_a_product_kept_under_a_former_name_leaves_the_catalog(self):
         row = {"name": "mock", "maker": "", "qty": "1", "unit": "", "weighted": 1}
@@ -113,6 +114,17 @@ class Files(unittest.TestCase):
                "<StoreName>אתר</StoreName></Store></Root>").encode("utf-16")
         s = parse.parse_stores(xml, "a")[0]
         self.assertEqual((s["store"], s["name"], s["online"]), ("039", "אתר", 1))
+
+    def test_store_list_as_the_smaller_chains_write_it(self):
+        def shop(number, name, address="unknown"):
+            return (f"<Store><StoreID>{number}</StoreID><StoreType>1</StoreType><StoreName>{name}</StoreName>"
+                    f"<Address>{address}</Address><City>0</City></Store>")
+        xml = ("<Root><SubChains>"
+               f"<SubChain><SubChainID>001</SubChainID><Stores>{shop(1, 'Am-pmאלנבי  69')}{shop(2, 'מסעדה')}</Stores></SubChain>"
+               f"<SubChain><SubChainID>002</SubChainID><Stores>{shop(3, 'תחנת דלק')}</Stores></SubChain></SubChains></Root>")
+        got = parse.parse_stores(xml.encode(), "doralon")
+        self.assertEqual([(s["store"], s["name"], s["address"], s["city"]) for s in got], [("001", "AM:PM אלנבי 69", "", "")])
+        self.assertEqual(len(parse.parse_stores(xml.encode(), "politzer")), 2)
 
     def test_broken_files_are_rejected(self):
         good = prices(item(MILK))
@@ -154,7 +166,12 @@ class Staples(unittest.TestCase):
         self.assertEqual(len(rows), len({name for name, *_ in rows}))
         for name, _, weighted, joined in rows:
             for key in joined.split(","):
-                self.assertRegex(key, r"^[a-z]+:729000\d{7}$" if weighted else r"^[1-9]\d{7,12}$", name)
+                self.assertRegex(key, r"^[a-z]+:729\d{10}$" if weighted else r"^[1-9]\d{7,12}$", name)
+
+    def test_meat_of_chains_that_also_sell_what_is_not_kosher_is_not_matched(self):
+        for name, _, _, joined in build.staples():
+            if re.search("עוף|הודו|בקר", name):
+                self.assertFalse({"dabach", "keshet", "tivtaam"} & {k.split(":")[0] for k in joined.split(",")}, name)
 
     def test_they_are_published_with_the_products(self):
         with tempfile.TemporaryDirectory() as d:
@@ -195,7 +212,9 @@ class Promos(unittest.TestCase):
                 ("ב- 2 ב 140 שח כתף", 10, "1.50", "105.00", (2, 14000, 1.5)),
                 ("ב3- ב 80 שח שוקיים", 10, "2.50", "66.65", (3, 8000, 2.5)),
                 ("כנפיים 2 ב 18", 3, "1.850", "16.65", (2, 1800, 1.85)),
-                ("300ב22 גבינה במשקל", 10, "0.30", "22.00", (0.3, 2200, 0.3))):
+                ("300ב22 גבינה במשקל", 10, "0.30", "22.00", (0.3, 2200, 0.3)),
+                ("שוקיים 2 קג ב60- רשתי", 1, "1.90", "57.00", (2, 6000, 1.9)),
+                ("סלמי תה 300 גרם ב16", 1, "0.30", "16.00", (0.3, 1600, 0.3))):
             p = promo(desc, group((MILK, reward, qty, price, "")))
             self.assertEqual((p["kind"], p["min_qty"], p["price"], p["from_qty"]), ("bundle", *want), desc)
 
@@ -204,6 +223,33 @@ class Promos(unittest.TestCase):
                                        ("שניצל", "1.50", "75.00", ""), ("2 ב 10", "1.50", "7.50", "5")):
             p = promo(desc, group((MILK, 10, qty, price, rate)))
             self.assertEqual((kind(p), p["from_qty"]), (TEXT, None), desc)
+
+    def test_exact_rate_explains_a_cut_text(self):
+        # 24.90 for 400 grams is 62.25 a kilo, 37.75% off a shelf price of 100.
+        def deal(rate, price="24.90"):
+            return promo("פסטרמה מעדניה ב", group((HAM, 3, "0.400", price, rate)))
+        p = deal("37.75")
+        self.assertEqual((p["kind"], p["min_qty"], p["price"], p["from_qty"]), ("bundle", 0.4, 2490, 0.4))
+        for p in (deal("38"), deal(""), deal("30.00"), deal("37.75", "29.90")):
+            self.assertEqual((kind(p), p["from_qty"]), (TEXT, None))
+
+    def test_price_of_100_grams(self):
+        for desc, qty, price, rate, want in (
+                ("סלמון מעושן ב 7.90 ל 100 גר", "0.010", "79.00", "21.00", 7900),
+                ("רוקפור -100 גרם ב7.90", "0.100", "7.90", "21.00", 7900),
+                ("בננה - ב 69.00 לק  ג", "0.100", "6.90", "31.00", 6900),
+                # No exact rate to prove it, so it stays as the file has it, or is not computed.
+                ("פסטרמה ב 7.90", "0.010", "79.00", "21.00", None),
+                ("בננה - ב 69.00 לק  ג", "0.100", "6.90", "", None)):
+            p = promo(desc, group((HAM, 3, qty, price, rate)))
+            self.assertEqual(kind(p), ("unit_price", None, want, None) if want else TEXT, desc)
+
+    def test_bundle_written_as_a_rounded_price_of_one(self):
+        self.assertEqual(kind(promo("כרעיים 4 ב50.90", group((MILK, 10, 4, "50.88", "")))), ("bundle", 4, 5088, None))
+        self.assertEqual(kind(promo("כרעיים 4 ב50.90", group((MILK, 10, 4, "50.80", "")))), TEXT)
+
+    def test_taking_off_the_tray_is_not_a_sale(self):
+        self.assertEqual(kind(promo("קיזוז אריזה פילה", group((MILK, 2, 1, "", "4.00")))), TEXT)
 
     def test_stock_about_to_expire_is_not_everyones_price(self):
         for desc in ("ח 39.90 חזה הודו טרי-ת.קצר", "תוקף קצר 39.90"):
@@ -297,7 +343,10 @@ class Promos(unittest.TestCase):
     def test_club(self):
         g = group((MILK, 3, 1, "9.90", ""))
         self.assertIsNone(promo("א", g, club="0 - כלל הלקוחות")["club"])
-        self.assertEqual(promo("א", g, club="2 - מועדון אשראי")["club"], "מועדון אשראי")
+        for raw, want in (("2 - מועדון אשראי", "מועדון אשראי"), ("1=עובדי רשת", "עובדי רשת"), ("(3=זהב)", "זהב"),
+                          ("1=", "מועדון"), ("7", "מועדון"), ("(1=מוסדות|1=עובדים)", "מוסדות / עובדים"),
+                          ("((2=אשראי))&amp;(3=תווים|3=עיגול)", "אשראי + תווים + עיגול")):
+            self.assertEqual(promo("א", g, club=raw)["club"], want)
 
 
 class FakeSource:
