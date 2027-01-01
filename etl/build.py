@@ -7,7 +7,7 @@ import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
-from etl.parse import product_key
+from etl.parse import NOT_A_SHOP, product_key
 
 MAX_DROP_PERCENT = 30
 MIN_ITEMS = 50  # the smallest shops list hundreds, and one file had a single product
@@ -126,7 +126,7 @@ def staples() -> list:
 
 
 def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict:
-    """Add to the existing catalog. A product or branch is never dropped here."""
+    """Add to the existing catalog. A product or shop is never dropped here."""
     merged, branches, names = {}, {}, {}
     places = json.loads(Path(__file__).with_name("places.json").read_text("utf-8"))
     old = open_db(path)
@@ -134,7 +134,7 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict
         # A product that is named differently today is there under its new name too.
         merged = {r[0]: r for r in old.execute(f"SELECT {','.join(PRODUCT_COLS)} FROM products")
                   if r[0] == product_key(r[0].split(":")[0], r[0].split(":")[-1], bool(r[4]))}
-        branches = {r[:2]: r for r in old.execute("SELECT * FROM stores")}
+        branches = {r[:2]: r for r in old.execute("SELECT * FROM stores") if not NOT_A_SHOP.search(r[2])}
         names = dict(old.execute("SELECT * FROM chains"))
         old.close()
     for key, p in products.items():
