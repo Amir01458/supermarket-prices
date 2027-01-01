@@ -10,6 +10,7 @@ from pathlib import Path
 from etl.parse import product_key
 
 MAX_DROP_PERCENT = 30
+MIN_ITEMS = 50  # the smallest shops list hundreds, and one file had a single product
 FORGET_AFTER_DAYS = 180
 
 # The phone reads files of this format from /v1/. A change that an older app would

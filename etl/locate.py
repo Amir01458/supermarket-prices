@@ -35,6 +35,15 @@ BRANDS = {
     "doralon": r"\bam ?[:.-]? ?pm\b|אלונית",
     "politzer": r"פוליצר|polit?zer",
     "dabach": r"סאלח דבאח|דבאח (?:מול|ביג|שופ|זול)|(?:^|\s)דבאח\s*$|dabb?ah (?:mall|shop)",
+    "kingstore": r"קינג ?סטור|king ?store|יום ביום",
+    "maayan": r"מעיין? ?(?:2000|אלפיים)|ma'?ayan ?2000",
+    "zolvebegadol": r"זול ובגדול|זול בגדול|zol ?(?:ve|v|u)?-?be?gadol",
+    "supersapir": r"סופר ספיר|super ?sapir|נטו חיסכון|המכולת שלנו",
+    "shukhair": r"שוק העיר|shuk ?ha'?ir",
+    "shefa": r"שפע ברכת השם|שפע ברכת ה\b|shefa ?bir[ck]hat",
+    "bareket": r"סופר ברקת|super ?bareket",
+    "citymarket": r"סיטי ?מרקט|city ?market",
+    "ktmarket": r"קיי ?טי מרקט|קי?טי מרקט|kt ?market",
 }
 
 
@@ -273,7 +282,7 @@ class Finder:
                 out[i] = (min(pieces, key=lambda p: sum(km(p, q) for q in pieces[:80])), "street")
             else:
                 # The only shop of the chain around, and the only branch in the town: the same one.
-                shops = [x for x in self.shops[s["chain"]] if km(town, x["at"]) <= 3]
+                shops = [x for x in self.shops[s["chain"]] if km(town, x["at"]) <= 3 and id(x) not in taken]
                 alone = sum((stores[j]["chain"], stores[j]["city"]) == (s["chain"], s["city"]) for j in streets) == 1
                 out[i] = (shops[0]["at"], "place") if len(shops) == 1 and alone else (town, "city")
         return {f"{stores[i]['chain']}-{stores[i]['store']}": v for i, v in out.items()}

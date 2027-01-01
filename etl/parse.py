@@ -133,35 +133,44 @@ def known(value: str) -> str:
 
 
 def branch_name(value: str) -> str:
-    """"Am-pmאלנבי" and "AMPM אלנבי" are written the way the sign is."""
-    return " ".join(re.sub(r"(?i)\bam\s?-?\s?pm(?![a-z])-?", "AM:PM ", value).split())
+    """The name on the sign, without the chain's own marks: "זכיין - קדימה ת." is קדימה."""
+    before, _, after = value.partition("זכיין")
+    value = re.sub(r"(?i)\bam\s?-?\s?pm(?![a-z])-?", "AM:PM ", before.strip(" -*/") or after)
+    value = re.sub(r"\*|(?<=\s)(?:ת\.|ס\.מ)(?=\s|$)", " ", value).replace("נטו ח.", "נטו חיסכון ")
+    return " ".join(value.split()).strip("- ")
 
 
 # The small shops in Dor Alon's petrol stations, 1,600 products each. AM:PM, the village
-# shops and the large "סופר אלונית" stay. Restaurants publish no prices at all.
+# shops and the large "סופר אלונית" stay.
 NOT_SUPERMARKETS = {"doralon": {"002"}}
-NOT_A_SHOP = re.compile("מסעדה|פודטראק|קיטש")
+# Restaurants publish no prices at all. Wolt's couriers have a price list of their own, next
+# to the one of the same shop. The rest are warehouses and the chain's own bookkeeping.
+NOT_A_SHOP = re.compile("מסעדה|פודטראק|קיטש|וולט|פארם פלוס|ספירות|ספירת|חברה ראשית|(?<![א-ת])מחסן(?![א-ת])")
 
 
 def parse_stores(raw: bytes, chain: str) -> list:
     root = parse_xml(raw)
     skip = {id(el) for sub in root.iter("subchain") for el in sub.iter("store")
             if text(sub, "subchainid") in NOT_SUPERMARKETS.get(chain, ())}
-    out = []
+    out = {}
     for el in root.iter("store"):
         sid = text(el, "storeid")
         if sid and id(el) not in skip and not NOT_A_SHOP.search(text(el, "storename")):
-            out.append({
+            branch = {
                 "chain": chain,
                 "store": sid.zfill(3),
                 "name": branch_name(text(el, "storename")),
                 "address": known(text(el, "address")),
                 "city": known(text(el, "city")),
-                "online": int(text(el, "storetype") == "2"),
-            })
+                "online": int(text(el, "storetype") == "2" or text(el, "storename").startswith("אונליין")),
+            }
+            # Some lists have a branch several times, and only one of them in full.
+            old = out.get(branch["store"])
+            if not old or sum(map(bool, branch.values())) > sum(map(bool, old.values())):
+                out[branch["store"]] = branch
     if not out:
         raise BadFile("no stores")
-    return out
+    return list(out.values())
 
 
 COUPON = re.compile("קופון|פיצוי")
@@ -171,6 +180,9 @@ CONDITION = re.compile(r"בקני|בהזמנה|ת\.\s?קצר|תוקף קצר|(?:
 SPEND = re.compile(r"(?<![א-ת])(?:מעל|מע|מות(?:נה)?)\s*(?:ב-?\s*)?(\d+)")
 DEPOSIT = re.compile(r"(?:(\d+(?:\.\d{1,2})?)\s*)?פי?קדון")
 BOTTLE = 30  # agorot
+PACKS = (1, 4, 6, 12, 24)  # bottles in one item. 1.20 is also the deposit of a returnable bottle.
+# These leave the deposit out of the number, and only the text has it: 19.40 for "2 ב20".
+DEPOSIT_APART = ("zolvebegadol", "bareket")
 N_FOR_P = re.compile(r"(?<![\d.])(\d+)\s*-?\s*ב-?\s*(\d+(?:\.\d+)?)")
 WEIGHT_FOR_P = re.compile(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(ק"?ג|גרם|גר|ג)?\s*-?\s*ב\s*-?\s*(\d+(?:\.\d+)?)')
 PER_100_GRAMS = re.compile(r"100\s*גר?ם?|ל\s*100\b")
@@ -284,7 +296,11 @@ def classify(p: dict, groups: list) -> tuple:
         said = agorot(m[1] or m[2]) if m else None
         if any_weight:
             # Some chains write the price of the minimum itself: 0.69 for 0.1 kg at 6.90 a kilo.
-            kilo = int(price / decimal(items[0]["min_qty"]))
+            part = decimal(items[0]["min_qty"])
+            kilo = int(price / part)
+            # 0.04 for 0.01 kg is rounded, and the price of a kilo is next to it: 3.90.
+            if items[0]["per_unit"] and round(items[0]["per_unit"] * part) == price:
+                kilo = items[0]["per_unit"]
             if has_exact_rates(items) and not fits_rate(items, 1, price) and fits_rate(items, 1, kilo, 1):
                 price = kilo
             if said and said * 10 == price and PER_100_GRAMS.search(desc):
@@ -298,6 +314,8 @@ def classify(p: dict, groups: list) -> tuple:
         extra = price - (said or price)
         if extra <= 0 or extra % (BOTTLE * (qty or 1)):
             return unknown
+    if said and p["deposit_apart"] and said - price in [BOTTLE * n * (qty or 1) for n in PACKS]:
+        said = price
     # A bundle is sometimes the price of one, rounded and multiplied: 99.88 for "4 ב99.90".
     near = qty if qty and qty > 1 else 0
     if (said is not None and min(abs(said - price), abs(said - price + extra)) > near) or price <= extra:
@@ -310,12 +328,18 @@ def classify(p: dict, groups: list) -> tuple:
 
 
 def club_name(value: str) -> str | None:
-    """Who a promotion is for: "1 - מועדון עובדים", "1=עובדי פז", "(1=מוסדות|1=עובדים)". None is everyone."""
+    """Who a promotion is for. None is everyone.
+
+    Chains write "1 - מועדון עובדים", "1=עובדי פז", "(1=מוסדות|1=עובדים)" or "("מוסדות=3" | "עובדים=3")".
+    """
     value = value.strip()
     if re.fullmatch(r"0?(\s+-.*)?|0=.*", value):
         return None
     joined = " + " if "&" in value else " / "  # all of them are needed, or any one
-    names = [re.sub(r"^\d+\s*(=|-\s)?", "", part.strip("() ")).strip() for part in re.split(r"[|&]", value)]
+    names = [re.sub(r"^\d+\s*(=|-\s)?|\s*=\s*\d+$", "", part.strip('()" ')).strip() for part in re.split(r"[|&]", value)]
+    # King Store names every group of customers it has, and the club is one of them.
+    if joined == " / " and "מועדון לקוחות" in names:
+        return "מועדון לקוחות"
     return joined.join(n for n in names if n) or "מועדון"
 
 
@@ -359,6 +383,7 @@ def parse_promos(raw: bytes, chain: str, products: dict) -> list:
                 "max_qty": text(i, "maxqty"),
                 "rate": text(i, "discountrate"),
                 "price": text(i, "discountedprice"),
+                "per_unit": agorot(text(i, "discountedpricepermida")),
             } for i in rows if text(i, "itemcode") in products]
             amount = agorot(text(g, "minpurchaseamount"))
             least = max(least or 0, amount or 0) or None
@@ -384,6 +409,7 @@ def parse_promos(raw: bytes, chain: str, products: dict) -> list:
             "max_qty": most(groups[0], limit),
             "min_purchase": least,
             "from_qty": None,
+            "deposit_apart": chain in DEPOSIT_APART,
         }
         p["kind"], p["min_qty"], p["price"], p["rate"] = classify(p, groups)
         p["keys"] = sorted({i["key"] for items in groups for i in items})

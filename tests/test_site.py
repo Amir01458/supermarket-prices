@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from etl import build, run, site
 from etl.sources import CHAINS
@@ -14,6 +15,9 @@ NOW = datetime(2027, 1, 1, 8, 0)
 
 class Site(unittest.TestCase):
     def setUp(self):
+        small = mock.patch.object(build, "MIN_ITEMS", 1)
+        small.start()
+        self.addCleanup(small.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.live, self.out = Path(tmp.name, "live"), Path(tmp.name, "new")

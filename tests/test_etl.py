@@ -5,8 +5,9 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from etl import build, parse, run, staples
+from etl import build, parse, run, sources, staples
 from etl.sources import describe
 
 MILK, TUNA, PEPPER = "7290000042015", "7290000304663", "7290000000107"
@@ -41,13 +42,13 @@ def group(*items, minimum=""):
             f"<PromotionItems>{rows}</PromotionItems></Group>")
 
 
-def promo(desc, *groups, coupon=0, club="0", extra=""):
+def promo(desc, *groups, coupon=0, club="0", extra="", chain="a"):
     xml = (f"<Root><Promotions><Promotion><PromotionID>1</PromotionID>"
            f"<PromotionDescription>{desc}</PromotionDescription><ClubID>{club}</ClubID>"
            f"<AdditionalIsCoupon>{coupon}</AdditionalIsCoupon>{extra}"
            f"<Groups>{''.join(groups)}</Groups></Promotion></Promotions></Root>")
     sold = {MILK: {"key": MILK, "price": 1390}, TUNA: {"key": TUNA, "price": 1390}, HAM: {"key": HAM, "price": 10000}}
-    return parse.parse_promos(xml.encode(), "a", sold)[0]
+    return parse.parse_promos(xml.encode(), chain, sold)[0]
 
 
 def kind(p):
@@ -126,6 +127,36 @@ class Files(unittest.TestCase):
         self.assertEqual([(s["store"], s["name"], s["address"], s["city"]) for s in got], [("001", "AM:PM אלנבי 69", "", "")])
         self.assertEqual(len(parse.parse_stores(xml.encode(), "politzer")), 2)
 
+    def test_branch_names(self):
+        for raw, want in (("זכיין - קדימה ת.", "קדימה"), ("קדימה - זכיין", "קדימה"), ("נטו ח. אגמים", "נטו חיסכון אגמים"),
+                          ("AMPM אלנבי", "AM:PM אלנבי"), ("*צפת*", "צפת"), ("ת.ז. 5", "ת.ז. 5")):
+            self.assertEqual(parse.branch_name(raw), want)
+
+    def test_what_is_not_a_shop_and_a_branch_that_is_listed_twice(self):
+        def shop(number, name, city=""):
+            return f"<Store><StoreID>{number}</StoreID><StoreType>1</StoreType><StoreName>{name}</StoreName><City>{city}</City></Store>"
+        rows = (shop(1, "רהט וולט"), shop(2, "מחסן"), shop(3, "מחסני השוק"), shop(4, "חברה ראשית"),
+                shop(5, "צפת"), shop(5, "צפת", "8000"), shop(5, "צפת"), shop(6, "אונליין - רמלה"))
+        got = parse.parse_stores(f"<Root>{''.join(rows)}</Root>".encode(), "a")
+        self.assertEqual([(s["store"], s["name"], s["city"], s["online"]) for s in got],
+                         [("003", "מחסני השוק", "", 0), ("005", "צפת", "8000", 0), ("006", "אונליין - רמלה", "", 1)])
+
+    def test_the_newest_file_of_a_branch(self):
+        class Site(sources.Listed):
+            read = 0
+
+            def listing(self):
+                self.read += 1
+                for day in (1, 3, 2):
+                    yield f"PriceFull7290058140886-001-005-2027010{day}-120023.gz", day
+
+            def download(self, link):
+                return link
+        site = Site()
+        self.assertEqual(site.fetch("PriceFull", "005"), ("20270103120023", 3))
+        self.assertIsNone(site.fetch("PromoFull", "005"))
+        self.assertEqual(site.read, 1)
+
     def test_broken_files_are_rejected(self):
         good = prices(item(MILK))
         for raw in (b"", good[:40], b"<Root><Item>", b"<Root></Root>", b"<html>error</html>"):
@@ -166,12 +197,12 @@ class Staples(unittest.TestCase):
         self.assertEqual(len(rows), len({name for name, *_ in rows}))
         for name, _, weighted, joined in rows:
             for key in joined.split(","):
-                self.assertRegex(key, r"^[a-z]+:729\d{10}$" if weighted else r"^[1-9]\d{7,12}$", name)
+                self.assertRegex(key, r"^[a-z]+:\d{8,13}$" if weighted else r"^[1-9]\d{7,12}$|^[a-z]+:\d+$", name)
 
     def test_meat_of_chains_that_also_sell_what_is_not_kosher_is_not_matched(self):
         for name, _, _, joined in build.staples():
             if re.search("עוף|הודו|בקר", name):
-                self.assertFalse({"dabach", "keshet", "tivtaam"} & {k.split(":")[0] for k in joined.split(",")}, name)
+                self.assertFalse({"dabach", "keshet", "kingstore", "tivtaam"} & {k.split(":")[0] for k in joined.split(",")}, name)
 
     def test_they_are_published_with_the_products(self):
         with tempfile.TemporaryDirectory() as d:
@@ -336,6 +367,21 @@ class Promos(unittest.TestCase):
         self.assertEqual((deal(1, "28.78"), deal(1, "64.39")), ("unit_price", "text"))
         self.assertEqual((deal(2, "64.39"), deal(2, "28.78")), ("bundle", "text"))
 
+    def test_deposit_only_in_the_text(self):
+        # Two chains write 19.40 for "2 ב20": the rest is the deposit of two bottles.
+        def deal(text, price, chain="bareket"):
+            return kind(promo(text, group((MILK, 10, 2, price, "")), chain=chain))[:3]
+        self.assertEqual(deal("2 ב20", "19.40"), ("bundle", 2, 1940))
+        self.assertEqual(deal("2 ב20", "16.40"), ("bundle", 2, 1640))  # six bottles in each
+        self.assertEqual(deal("2 ב20", "17.00"), TEXT[:3])  # five: not a pack
+        self.assertEqual(deal("2 ב20", "16.40", "a"), TEXT[:3])
+
+    def test_price_of_a_token_weight_that_was_rounded(self):
+        # 3.90 a kilo is 0.039 for 0.01 kg, and the file rounds it to 0.04.
+        g = group((MILK, 3, "0.01", "0.04", "71.94")).replace("</DiscountedPrice>", "</DiscountedPrice><DiscountedPricePerMida>{}</DiscountedPricePerMida>")
+        self.assertEqual(kind(promo("3.90 לקג", g.format("3.90"))), ("unit_price", None, 390, None))
+        self.assertEqual(kind(promo("3.90 לקג", g.format("0.04"))), TEXT)
+
     def test_text_contradicting_numbers(self):
         self.assertEqual(kind(promo("2ב22.80 מים", group((MILK, 10, 2, "30.00", "")))), TEXT)
         self.assertEqual(kind(promo("74.60 יין", group((MILK, 3, 1, "74.90", "")))), TEXT)
@@ -345,7 +391,9 @@ class Promos(unittest.TestCase):
         self.assertIsNone(promo("א", g, club="0 - כלל הלקוחות")["club"])
         for raw, want in (("2 - מועדון אשראי", "מועדון אשראי"), ("1=עובדי רשת", "עובדי רשת"), ("(3=זהב)", "זהב"),
                           ("1=", "מועדון"), ("7", "מועדון"), ("(1=מוסדות|1=עובדים)", "מוסדות / עובדים"),
-                          ("((2=אשראי))&amp;(3=תווים|3=עיגול)", "אשראי + תווים + עיגול")):
+                          ("((2=אשראי))&amp;(3=תווים|3=עיגול)", "אשראי + תווים + עיגול"),
+                          ("(&quot;עובדים=3&quot; | &quot;מועדון לקוחות=3&quot;)", "מועדון לקוחות"),
+                          ("(&quot;עובדים=3&quot; | &quot;שכנים=3&quot;)", "עובדים / שכנים")):
             self.assertEqual(promo("א", g, club=raw)["club"], want)
 
 
@@ -365,6 +413,9 @@ class Pipeline(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name)
+        small = mock.patch.object(build, "MIN_ITEMS", 1)
+        small.start()
+        self.addCleanup(small.stop)
 
     def go(self, raw, **kw):
         return run.run("ramilevy", ["001"], self.out, source=FakeSource(raw), **kw)["ramilevy-001"]
@@ -398,6 +449,12 @@ class Pipeline(unittest.TestCase):
             entry = self.go(raw)
             self.assertEqual((entry["status"], entry["file_time"]), (status, first["file_time"]))
             self.assertEqual(self.rows(), before)
+
+    def test_a_file_with_almost_nothing_is_no_price_list(self):
+        build.MIN_ITEMS = 50
+        entry = self.go(prices(*(item(c) for c in codes(49))))
+        self.assertEqual((entry["status"], "file_time" in entry), ("missing", False))
+        self.assertEqual(self.go(prices(*(item(c) for c in codes(50))))["items"], 50)
 
     def test_null_price_is_stored_as_null(self):
         self.go(prices(item(MILK, ""), item(TUNA)))

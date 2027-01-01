@@ -63,14 +63,40 @@ class Shufersal:
         return when, self.http.get(link)
 
 
-class Cerberus:
+class Listed:
+    """A site with a list of all its files. The list is read once."""
+
+    def __init__(self):
+        self.http = Http()
+        self.files = None
+
+    def listing(self):
+        """(file name, link) of each file."""
+        raise NotImplementedError
+
+    def download(self, link):
+        return self.http.get(link)
+
+    def fetch(self, kind, store=None):
+        """(time, bytes) of the newest file, or None when there is none."""
+        if self.files is None:
+            newest = {}
+            for name, link in self.listing():
+                info = describe(name)
+                if info and info[2] > newest.get(info[:2], ("",))[0]:
+                    newest[info[:2]] = (info[2], link)
+            self.files = newest
+        hit = self.files.get((kind, store))
+        return hit and (hit[0], self.download(hit[1]))
+
+
+class Cerberus(Listed):
     """url.publishedprices.co.il, shared by several chains with public logins."""
     URL = "https://url.publishedprices.co.il"
 
     def __init__(self, username):
-        self.http = Http()
+        super().__init__()
         self.username = username
-        self.files = None
 
     def _token(self, page):
         m = re.search(rb'name="csrftoken" content="([^"]+)"', page)
@@ -78,28 +104,33 @@ class Cerberus:
             raise RuntimeError("login page changed: no csrf token")
         return m[1].decode()
 
-    def _list(self):
+    def listing(self):
         token = self._token(self.http.get(self.URL + "/login"))
         page = self.http.get(self.URL + "/login/user", {
             "csrftoken": token, "username": self.username, "password": "", "r": ""})
-        listing = json.loads(self.http.get(self.URL + "/file/json/dir", {
+        files = json.loads(self.http.get(self.URL + "/file/json/dir", {
             "csrftoken": self._token(page), "sEcho": 1, "iColumns": 5,
             "iDisplayStart": 0, "iDisplayLength": 100000, "cd": "/", "sSearch": ""}))
-        newest = {}
-        for row in listing["aaData"]:
-            info = describe(row["fname"])
-            if info and info[2] > newest.get(info[:2], ("",))[0]:
-                newest[info[:2]] = (info[2], row["fname"])
-        self.files = newest
+        return [(row["fname"], f"{self.URL}/file/d/{urllib.parse.quote(row['fname'])}") for row in files["aaData"]]
 
-    def fetch(self, kind, store=None):
-        if self.files is None:
-            self._list()
-        hit = self.files.get((kind, store))
-        if hit is None:
-            return None
-        when, name = hit
-        return when, self.http.get(f"{self.URL}/file/d/{urllib.parse.quote(name)}")
+
+class Bina(Listed):
+    """<name>.binaprojects.com, one site for each chain."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.url = f"https://{name}.binaprojects.com"
+
+    def listing(self):
+        # Each answer stops at a thousand files, which is days of one kind but hours of all kinds.
+        for kind in (1, 4, 5):  # branches, prices, promotions
+            query = urllib.parse.urlencode({"wReshet": "הכל", "WFileType": kind, "WDate": "", "WStore": ""})
+            for row in json.loads(self.http.get(f"{self.url}/MainIO_Hok.aspx?{query}")):
+                yield row["FileNm"], row["FileNm"]
+
+    def download(self, name):
+        where = json.loads(self.http.get(f"{self.url}/Download.aspx?FileNm={urllib.parse.quote(name)}"))
+        return self.http.get(where[0]["SPath"])
 
 
 CHAINS = {
@@ -113,4 +144,13 @@ CHAINS = {
     "doralon": ("AM:PM ודור אלון", lambda: Cerberus("doralon")),
     "politzer": ("פוליצר", lambda: Cerberus("politzer")),
     "dabach": ("סאלח דבאח", lambda: Cerberus("SalachD")),
+    "kingstore": ("קינג סטור", lambda: Bina("kingstore")),
+    "maayan": ("מעיין 2000", lambda: Bina("maayan2000")),
+    "zolvebegadol": ("זול ובגדול", lambda: Bina("zolvebegadol")),
+    "supersapir": ("סופר ספיר ונטו חיסכון", lambda: Bina("supersapir")),
+    "shukhair": ("שוק העיר", lambda: Bina("shuk-hayir")),
+    "shefa": ("שפע ברכת השם", lambda: Bina("shefabirkathashem")),
+    "bareket": ("סופר ברקת", lambda: Bina("superbareket")),
+    "citymarket": ("סיטי מרקט", lambda: Bina("citymarketkiryatgat")),
+    "ktmarket": ("קיי טי מרקט", lambda: Bina("ktshivuk")),
 }

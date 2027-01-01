@@ -43,6 +43,9 @@ def update_store(source, chain, store, out, previous, approved=False):
     if build.dropped_too_far(before, len(items)) and not approved:
         return keep("held", f"items fell from {before} to {len(items)}")
 
+    if len(items) < build.MIN_ITEMS:
+        return keep("missing", f"only {len(items)} products in the file")
+
     promos, promo_note = None, None
     try:
         got = source.fetch("PromoFull", store)
