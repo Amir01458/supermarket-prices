@@ -128,6 +128,9 @@ def main():
         ap.error("--stores needs --chain")
     stores = [s.strip().zfill(3) for s in a.stores.split(",")] if a.stores else None
     failed = update_all([a.chain] if a.chain else CHAINS, stores, a.out, set(a.approve.split(",")))
+    manifest = build.load_manifest(a.out)
+    manifest["catalog"] = build.save_catalog(a.out / "catalog.sqlite.gz", {}, [], {}, build.count_sold(a.out))
+    build.save_manifest(a.out, manifest)
     sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
 
 

@@ -538,6 +538,16 @@ class Pipeline(unittest.TestCase):
         self.go(prices(*(item(c) for c in codes(5)), item(MILK, "6.00")))
         self.assertEqual(self.rows()[MILK], (600, "2026-12-30", None))
 
+    def test_products_are_counted_by_the_branches_that_sell_them(self):
+        old = item(TUNA).replace("2026-12-30T10", "2026-11-30T10")
+        self.assertNotEqual(old, item(TUNA))
+        source = FakeSource(prices(item(MILK), item(PEPPER, ""), old))
+        run.run("ramilevy", ["001", "002"], self.out, source=source)
+        path = self.out / "catalog.sqlite.gz"
+        build.save_catalog(path, {}, [], {}, build.count_sold(self.out))
+        sold = dict(build.open_db(path).execute("SELECT key, sold FROM products"))
+        self.assertEqual((sold[MILK], sold[TUNA], sorted(sold.values())), (2, 0, [0, 0, 2]))
+
     def test_exactly_30_percent_passes_more_is_held(self):
         ten = [item(c) for c in codes(10)]
         self.go(prices(*ten))

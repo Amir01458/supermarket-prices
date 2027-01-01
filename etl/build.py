@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -29,7 +30,7 @@ CREATE TABLE promo_items(key TEXT, promo INTEGER, PRIMARY KEY(key, promo)) WITHO
 """
 CATALOG_SCHEMA = """
 CREATE TABLE products(key TEXT PRIMARY KEY, name TEXT, qty TEXT, unit TEXT,
-    weighted INTEGER) WITHOUT ROWID;
+    weighted INTEGER, sold INTEGER) WITHOUT ROWID;
 CREATE TABLE stores(chain TEXT, store TEXT, name TEXT, address TEXT, city TEXT,
     online INTEGER, lat REAL, lon REAL, found_by TEXT, PRIMARY KEY(chain, store)) WITHOUT ROWID;
 CREATE TABLE towns(name TEXT PRIMARY KEY, lat REAL, lon REAL, size INTEGER) WITHOUT ROWID;
@@ -125,7 +126,19 @@ def staples() -> list:
     return rows
 
 
-def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict:
+def count_sold(out: Path) -> Counter:
+    """In how many branches each product was sold lately. The search shows the common ones first."""
+    sold = Counter()
+    for path in (out / "stores").glob("*.sqlite.gz"):
+        db = open_db(path)
+        sold.update(key for key, in db.execute(
+            "SELECT key FROM prices WHERE price IS NOT NULL AND gone_since IS NULL AND (last_sale IS NULL"
+            " OR last_sale >= (SELECT date(file_time, '-14 day') FROM meta))"))
+        db.close()
+    return sold
+
+
+def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Counter()) -> dict:
     """Add to the existing catalog. A product or shop is never dropped here."""
     merged, branches, names = {}, {}, {}
     places = json.loads(Path(__file__).with_name("places.json").read_text("utf-8"))
@@ -146,7 +159,7 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict
         branches[(s["chain"], s["store"])] = tuple(s[c] for c in STORE_COLS)
     names.update(chains)
     return save_db(path, CATALOG_SCHEMA, {
-        "products": [merged[k] for k in sorted(merged)],
+        "products": [(*merged[k], sold[k]) for k in sorted(merged)],
         "stores": [with_place(branches[k], places) for k in sorted(branches)],
         "towns": places["towns"],
         "staples": staples(),

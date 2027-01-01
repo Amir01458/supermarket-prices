@@ -157,7 +157,7 @@ ALIASES = {"תל אביב": "תל אביב יפו", "מודיעין": "מודי�
 
 def words(text):
     text = re.sub(r"[\"'׳״’`]", "", text or "").translate(FINALS).replace("יי", "י").replace("וו", "ו")
-    text = text.replace("קינג גורג", "המלכ גורג").replace("הילל", "הלל")
+    text = text.replace("קינג גורג", "המלכ גורג").replace("הילל", "הלל").replace("סלמה", "שלמה")
     return [w for w in re.findall(r"[א-ת]{2,}", text) if w not in SKIP]
 
 
@@ -274,7 +274,7 @@ class Finder:
         if by_address and number and shop["numbers"] and min(abs(number - n) for n in shop["numbers"]) > 20:
             return 0
         score = 2 * by_address + by_name + (0 if d is None else 3 if d < 0.2 else 2 if d < 0.5 else 1)
-        return score + (by_address and same_number) + 2 * same
+        return score + ((by_address or by_name) and same_number) + 2 * same
 
     def locate(self, stores):
         """{branch id: (position, how)}. A shop on the map stands for one branch at most."""
