@@ -89,11 +89,11 @@ class Codes(unittest.TestCase):
         self.assertEqual(parse.product_key("ramilevy", "2679097", False), "ramilevy:2679097")
 
     def test_a_product_kept_under_a_former_name_leaves_the_catalog(self):
-        row = {"name": "mock", "maker": "", "qty": "1", "unit": "", "weighted": 1}
+        row = {"name": "mock", "qty": "1", "unit": "", "weighted": 1}
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "catalog.sqlite.gz"
-            for key, code in (("ramilevy:2679097", "2679097"), ("ramilevy:7290002679097", "7290002679097")):
-                build.save_catalog(path, {key: {**row, "key": key, "code": code}}, [], {})
+            for key in ("ramilevy:2679097", "ramilevy:7290002679097"):
+                build.save_catalog(path, {key: {**row, "key": key}}, [], {})
             keys = build.open_db(path).execute("SELECT key FROM products").fetchall()
         self.assertEqual(keys, [("ramilevy:7290002679097",)])
 

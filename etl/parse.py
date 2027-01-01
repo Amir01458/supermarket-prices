@@ -116,7 +116,6 @@ def parse_prices(raw: bytes, chain: str) -> dict:
             "key": key,
             "code": code,
             "name": text(el, "itemname") or text(el, "itemnm"),
-            "maker": text(el, "manufacturename"),
             "qty": text(el, "quantity"),
             "unit": text(el, "unitqty"),
             "weighted": int(weighted),

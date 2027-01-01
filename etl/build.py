@@ -27,15 +27,15 @@ CREATE TABLE promos(id INTEGER PRIMARY KEY, ext_id TEXT, kind TEXT NOT NULL,
 CREATE TABLE promo_items(key TEXT, promo INTEGER, PRIMARY KEY(key, promo)) WITHOUT ROWID;
 """
 CATALOG_SCHEMA = """
-CREATE TABLE products(key TEXT PRIMARY KEY, code TEXT, name TEXT, maker TEXT,
-    qty TEXT, unit TEXT, weighted INTEGER) WITHOUT ROWID;
+CREATE TABLE products(key TEXT PRIMARY KEY, name TEXT, qty TEXT, unit TEXT,
+    weighted INTEGER) WITHOUT ROWID;
 CREATE TABLE stores(chain TEXT, store TEXT, name TEXT, address TEXT, city TEXT,
     online INTEGER, lat REAL, lon REAL, found_by TEXT, PRIMARY KEY(chain, store)) WITHOUT ROWID;
 CREATE TABLE towns(name TEXT PRIMARY KEY, lat REAL, lon REAL, size INTEGER) WITHOUT ROWID;
 CREATE TABLE chains(chain TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
 CREATE TABLE staples(name TEXT PRIMARY KEY, also TEXT, weighted INTEGER, keys TEXT);
 """
-PRODUCT_COLS = ("key", "code", "name", "maker", "qty", "unit", "weighted")
+PRODUCT_COLS = ("key", "name", "qty", "unit", "weighted")
 STORE_COLS = ("chain", "store", "name", "address", "city", "online")
 
 
@@ -131,15 +131,15 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict
     old = open_db(path)
     if old:
         # A product that is named differently today is there under its new name too.
-        merged = {r[0]: r for r in old.execute("SELECT * FROM products")
-                  if r[0] == product_key(r[0].split(":")[0], r[1], bool(r[6]))}
+        merged = {r[0]: r for r in old.execute(f"SELECT {','.join(PRODUCT_COLS)} FROM products")
+                  if r[0] == product_key(r[0].split(":")[0], r[0].split(":")[-1], bool(r[4]))}
         branches = {r[:2]: r for r in old.execute("SELECT * FROM stores")}
         names = dict(old.execute("SELECT * FROM chains"))
         old.close()
     for key, p in products.items():
         row = tuple(p[c] for c in PRODUCT_COLS)
         # Chains shorten names differently; the longest says the most.
-        if key not in merged or len(row[2]) > len(merged[key][2]):
+        if key not in merged or len(row[1]) > len(merged[key][1]):
             merged[key] = row
     for s in stores:
         branches[(s["chain"], s["store"])] = tuple(s[c] for c in STORE_COLS)
