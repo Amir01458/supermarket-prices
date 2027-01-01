@@ -81,6 +81,16 @@ class Site(unittest.TestCase):
 
 
 class Update(unittest.TestCase):
+    def test_only_a_failing_chain_is_tried_again_and_later(self):
+        calls, waits, real = [], [], run.update
+        run.update = lambda chain, *a: calls.append(chain) or chain == "a" or (chain == "b" and calls.count("b") == 2)
+        try:
+            left = run.update_all(["a", "b", "c"], None, None, set(), sleep=waits.append)
+        finally:
+            run.update = real
+        self.assertEqual(calls, ["a", "b", "c", "b", "c", "c", "c"])
+        self.assertEqual((left, waits), (["c"], [0, 60, 300, 600]))
+
     def test_a_failing_chain_is_reported_and_keeps_its_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, real = Path(tmp), run.run

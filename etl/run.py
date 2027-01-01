@@ -5,6 +5,7 @@ python -m etl.run --chain ramilevy --stores 005,017 --out data
 """
 import argparse
 import sys
+import time
 import traceback
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -103,6 +104,16 @@ def update(chain, stores, out, approve) -> bool:
     return len(bad) * 2 <= len(result)
 
 
+def update_all(chains, stores, out, approve, sleep=time.sleep) -> list:
+    """The chains that still fail after a few tries: a website can be away for minutes."""
+    left = list(chains)
+    for minutes in (0, 1, 5, 10):
+        if left:
+            sleep(minutes * 60)
+            left = [c for c in left if not update(c, stores, out, approve)]
+    return left
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--chain", choices=CHAINS, help="default all")
@@ -113,8 +124,7 @@ def main():
     if a.stores and not a.chain:
         ap.error("--stores needs --chain")
     stores = [s.strip().zfill(3) for s in a.stores.split(",")] if a.stores else None
-    failed = [c for c in ([a.chain] if a.chain else CHAINS)
-              if not update(c, stores, a.out, set(a.approve.split(",")))]
+    failed = update_all([a.chain] if a.chain else CHAINS, stores, a.out, set(a.approve.split(",")))
     sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
 
 
