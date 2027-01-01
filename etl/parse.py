@@ -89,6 +89,9 @@ def product_key(chain: str, code: str, weighted: bool) -> str:
     """
     code = code.strip()
     bare = code.lstrip("0")
+    # Only its online branch does this. All 112 codes carry the name of the long one.
+    if chain == "ramilevy" and weighted and 0 < len(bare) <= 7:
+        return f"{chain}:729{bare:0>10}"
     internal = (
         weighted
         or not valid_barcode(bare)
@@ -145,11 +148,12 @@ def parse_stores(raw: bytes, chain: str) -> list:
 
 
 COUPON = re.compile("קופון|פיצוי")
-CONDITION = re.compile(r"בקני|בהזמנה")
+# "ת.קצר" is stock about to expire: the price is for the marked packs only.
+CONDITION = re.compile(r"בקני|בהזמנה|ת\.\s?קצר|תוקף קצר")
 SPEND = re.compile(r"(?<![א-ת])(?:מעל|מע|מות(?:נה)?)\s*(?:ב-?\s*)?(\d+)")
 DEPOSIT = re.compile(r"(?:(\d+(?:\.\d{1,2})?)\s*)?פי?קדון")
 BOTTLE = 30  # agorot
-N_FOR_P = re.compile(r"(?<![\d.])(\d+)\s*ב-?\s*(\d+(?:\.\d+)?)")
+N_FOR_P = re.compile(r"(?<![\d.])(\d+)\s*-?\s*ב-?\s*(\d+(?:\.\d+)?)")
 AT_PRICE = re.compile(r"(?:^|[\s.])ב-?\s?(\d+\.\d{1,2})|^(\d+\.\d{1,2})\s")
 PLUS = re.compile(r"(?<!\d)1\+1(?!\d)")
 
@@ -182,6 +186,20 @@ def fits_rate(items: list, qty: int, price: int) -> bool:
     return sum(gap <= 5 for gap in gaps) * 2 >= len(gaps)
 
 
+def weight_for_price(n_for_p, qty: Decimal, price: int) -> tuple | None:
+    """Kilos, their price in agorot and the price of one, for "3 ב 110" on goods sold by weight.
+
+    The file has 91.65 from 2.5 kg for it, which is the same 36.66 a kilo: packs are
+    never exactly 3 kg, so a little less is enough. "300 ב 22" is in grams.
+    """
+    kilos, total = Decimal(n_for_p[1]), agorot(n_for_p[2])
+    if kilos >= 50:
+        kilos /= 1000
+    if not total or not 0 <= kilos - qty <= Decimal("0.5"):
+        return None
+    return (kilos, total, total / kilos) if abs(price / qty - total / kilos) <= 1 else None
+
+
 def classify(p: dict, groups: list) -> tuple:
     """Return (kind, min_qty, price in agorot, percent in basis points).
 
@@ -210,12 +228,11 @@ def classify(p: dict, groups: list) -> tuple:
     # Goods sold by weight list a token minimum such as 0.01 kg: any amount counts.
     any_weight = qty is not None and 0 < qty <= Decimal("0.1")
     if not any_weight and (qty is None or qty < 1 or qty != int(qty)):
-        # "2 ב 40" on chicken is written as 37.00 from 1.85 kg, which is 20 a kilo.
-        if reward == "3" and qty and price and n_for_p:
-            kilo = Decimal(agorot(n_for_p[2]) or 0) / int(n_for_p[1])
-            if kilo == int(kilo) and kilo * qty == price and fits_rate(items, 1, int(kilo)):
-                return ("unit_price", float(qty), int(kilo), None)
-        return unknown
+        found = reward in ("1", "3", "10") and qty and price and n_for_p and weight_for_price(n_for_p, qty, price)
+        if not found or not fits_rate(items, 1, round(found[2])):
+            return unknown
+        p["from_qty"] = float(qty)
+        return ("bundle", float(found[0]), found[1], None)
     qty = None if any_weight else int(qty)
 
     if reward == "2":
@@ -317,6 +334,7 @@ def parse_promos(raw: bytes, chain: str, products: dict) -> list:
             "limit": limit if limit.strip("0") else None,
             "max_qty": most(groups[0], limit),
             "min_purchase": least,
+            "from_qty": None,
         }
         p["kind"], p["min_qty"], p["price"], p["rate"] = classify(p, groups)
         p["keys"] = sorted({i["key"] for items in groups for i in items})

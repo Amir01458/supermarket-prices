@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from etl import build, parse, run
+from etl import build, parse, run, staples
 from etl.sources import describe
 
 MILK, TUNA, PEPPER = "7290000042015", "7290000304663", "7290000000107"
@@ -79,6 +79,24 @@ class Codes(unittest.TestCase):
                                 parse.product_key("b", code, weighted))
 
 
+    def test_the_two_forms_of_a_weighed_code_are_one_product(self):
+        key = "ramilevy:7290002679097"
+        for code in ("2679097", "7290002679097"):
+            self.assertEqual(parse.product_key("ramilevy", code, True), key)
+        self.assertEqual(parse.product_key("ramilevy", "100", True), "ramilevy:7290000000100")
+        self.assertEqual(parse.product_key("ramilevy", "2679097", False), "ramilevy:2679097")
+        self.assertEqual(parse.product_key("a", "2679097", True), "a:2679097")
+
+    def test_a_product_kept_under_a_former_name_leaves_the_catalog(self):
+        row = {"name": "mock", "maker": "", "qty": "1", "unit": "", "weighted": 1}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "catalog.sqlite.gz"
+            for key, code in (("ramilevy:2679097", "2679097"), ("ramilevy:7290002679097", "7290002679097")):
+                build.save_catalog(path, {key: {**row, "key": key, "code": code}}, [], {})
+            keys = build.open_db(path).execute("SELECT key FROM products").fetchall()
+        self.assertEqual(keys, [("ramilevy:7290002679097",)])
+
+
 class Files(unittest.TestCase):
     def test_windows_1255_with_namespace(self):
         xml = ('<?xml version="1.0" encoding="windows-1255"?><r xmlns="http://x/y"><Items>'
@@ -128,6 +146,36 @@ class Places(unittest.TestCase):
             self.assertTrue(29.4 < lat < 33.45 and 34.2 < lon < 35.95 and how in ("place", "address", "street", "city"))
 
 
+class Staples(unittest.TestCase):
+    def test_every_code_is_whole_and_belongs_to_one_staple(self):
+        rows = build.staples()
+        keys = [k for _, _, _, joined in rows for k in joined.split(",")]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(len(rows), len({name for name, *_ in rows}))
+        for name, _, weighted, joined in rows:
+            for key in joined.split(","):
+                self.assertRegex(key, r"^[a-z]+:729000\d{7}$" if weighted else r"^[1-9]\d{7,12}$", name)
+
+    def test_they_are_published_with_the_products(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "catalog.sqlite.gz"
+            build.save_catalog(path, {}, [], {})
+            build.save_catalog(path, {}, [], {})
+            rows = build.open_db(path).execute("SELECT * FROM staples").fetchall()
+        self.assertEqual(rows, build.staples())
+
+    def test_coverage_counts_only_what_was_sold_lately(self):
+        name, _, _, keys = next(r for r in build.staples() if r[3].startswith("shufersal:") and r[3].count("shufersal:") > 1)
+        old, new = keys.split(",")[:2]
+        item = lambda price, day: {"price": price, "last_sale": day}
+        with tempfile.TemporaryDirectory() as d:
+            save = lambda n, items: build.save_store(Path(d) / f"stores/shufersal-{n}.sqlite.gz", items, [], "2027-01-01T03:00:00")
+            save("001", {old: item(100, "2026-10-01"), new: item(900, "2026-12-31")})
+            save("002", {old: item(100, "2026-10-01")})
+            branches, prices = staples.coverage(Path(d))
+        self.assertEqual((branches["shufersal"], prices[name, "shufersal"]), (2, [900]))
+
+
 class Promos(unittest.TestCase):
     def test_understood(self):
         self.assertEqual(kind(promo("2ב24 קמח", group((MILK, 10, "2.00", "24.00", "")))),
@@ -140,10 +188,26 @@ class Promos(unittest.TestCase):
     def test_sold_by_weight(self):
         self.assertEqual(kind(promo("קטיף 6.90 תפוז", group((MILK, 3, "0.01", "6.90", "")))),
                          ("unit_price", None, 690, None))
-        self.assertEqual(kind(promo("2 ב 100 שניצל", group((MILK, 10, "1.50", "75.00", "")))), TEXT)
-        self.assertEqual(kind(promo("כנפיים 2 ב 18", group((MILK, 3, "1.850", "16.65", "")))),
-                         ("unit_price", 1.85, 900, None))
-        self.assertEqual(kind(promo("כנפיים 2 ב 20", group((MILK, 3, "1.850", "16.65", "")))), TEXT)
+
+    def test_kilos_for_a_price(self):
+        for desc, reward, qty, price, want in (
+                ("ב3- ב 110 שח שניצל", 10, "2.50", "91.65", (3, 11000, 2.5)),
+                ("ב- 2 ב 140 שח כתף", 10, "1.50", "105.00", (2, 14000, 1.5)),
+                ("ב3- ב 80 שח שוקיים", 10, "2.50", "66.65", (3, 8000, 2.5)),
+                ("כנפיים 2 ב 18", 3, "1.850", "16.65", (2, 1800, 1.85)),
+                ("300ב22 גבינה במשקל", 10, "0.30", "22.00", (0.3, 2200, 0.3))):
+            p = promo(desc, group((MILK, reward, qty, price, "")))
+            self.assertEqual((p["kind"], p["min_qty"], p["price"], p["from_qty"]), ("bundle", *want), desc)
+
+    def test_kilos_that_do_not_add_up_are_not_computed(self):
+        for desc, qty, price, rate in (("כנפיים 2 ב 20", "1.850", "16.65", ""), ("5 ב 100", "1.50", "30.00", ""),
+                                       ("שניצל", "1.50", "75.00", ""), ("2 ב 10", "1.50", "7.50", "5")):
+            p = promo(desc, group((MILK, 10, qty, price, rate)))
+            self.assertEqual((kind(p), p["from_qty"]), (TEXT, None), desc)
+
+    def test_stock_about_to_expire_is_not_everyones_price(self):
+        for desc in ("ח 39.90 חזה הודו טרי-ת.קצר", "תוקף קצר 39.90"):
+            self.assertEqual(kind(promo(desc, group((MILK, 3, "0.01", "39.90", "")))), TEXT)
 
     def test_weight_limit_in_any_unit_is_kilos(self):
         for qty, raw, want in (("0.01", "3", "3"), ("0.01", "30", "3"), ("0.01", "4000", "4"),

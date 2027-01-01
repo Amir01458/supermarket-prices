@@ -7,6 +7,8 @@ import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
+from etl.parse import product_key
+
 MAX_DROP_PERCENT = 30
 FORGET_AFTER_DAYS = 180
 
@@ -20,7 +22,8 @@ CREATE TABLE prices(key TEXT PRIMARY KEY, price INTEGER, last_sale TEXT, gone_si
     WITHOUT ROWID;
 CREATE TABLE promos(id INTEGER PRIMARY KEY, ext_id TEXT, kind TEXT NOT NULL,
     description TEXT, min_qty NUMERIC, price INTEGER, rate INTEGER, max_qty TEXT,
-    redemption_limit TEXT, club TEXT, start TEXT, end TEXT, min_purchase INTEGER);
+    redemption_limit TEXT, club TEXT, start TEXT, end TEXT, min_purchase INTEGER,
+    from_qty NUMERIC);
 CREATE TABLE promo_items(key TEXT, promo INTEGER, PRIMARY KEY(key, promo)) WITHOUT ROWID;
 """
 CATALOG_SCHEMA = """
@@ -30,6 +33,7 @@ CREATE TABLE stores(chain TEXT, store TEXT, name TEXT, address TEXT, city TEXT,
     online INTEGER, lat REAL, lon REAL, found_by TEXT, PRIMARY KEY(chain, store)) WITHOUT ROWID;
 CREATE TABLE towns(name TEXT PRIMARY KEY, lat REAL, lon REAL, size INTEGER) WITHOUT ROWID;
 CREATE TABLE chains(chain TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
+CREATE TABLE staples(name TEXT PRIMARY KEY, also TEXT, weighted INTEGER, keys TEXT);
 """
 PRODUCT_COLS = ("key", "code", "name", "maker", "qty", "unit", "weighted")
 STORE_COLS = ("chain", "store", "name", "address", "city", "online")
@@ -89,7 +93,7 @@ def save_store(path: Path, items: dict, promos: list | None, file_time: str) -> 
     for n, p in enumerate(promos or [], 1):
         promo_rows.append((n, p["ext_id"], p["kind"], p["description"], p["min_qty"],
                            p["price"], p["rate"], p["max_qty"], p["limit"], p["club"],
-                           p["start"], p["end"], p["min_purchase"]))
+                           p["start"], p["end"], p["min_purchase"], p["from_qty"]))
         link_rows += [(k, n) for k in p["keys"]]
     return save_db(path, STORE_SCHEMA, {
         "meta": [(file_time, int(promos is not None))],
@@ -105,13 +109,29 @@ def with_place(row: tuple, places: dict) -> tuple:
     return (chain, store, name, address, city, online, *places["stores"].get(sid, (None, None, None)))
 
 
+def staples() -> list:
+    """Goods that each chain, or each supplier, numbers its own way, matched by hand.
+
+    "codes" are barcodes, the same everywhere. Otherwise each chain has its codes for
+    goods sold by weight, without the 729000 that all of them start with.
+    """
+    rows = []
+    for s in json.loads(Path(__file__).with_name("staples.json").read_text("utf-8")):
+        keys = s.get("codes") or [f"{chain}:729000{code}" for chain, codes in s.items()
+                                  if isinstance(codes, list) for code in codes]
+        rows.append((s["name"], s.get("also", ""), int("codes" not in s), ",".join(keys)))
+    return rows
+
+
 def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict:
     """Add to the existing catalog. A product or branch is never dropped here."""
     merged, branches, names = {}, {}, {}
     places = json.loads(Path(__file__).with_name("places.json").read_text("utf-8"))
     old = open_db(path)
     if old:
-        merged = {r[0]: r for r in old.execute("SELECT * FROM products")}
+        # A product that is named differently today is there under its new name too.
+        merged = {r[0]: r for r in old.execute("SELECT * FROM products")
+                  if r[0] == product_key(r[0].split(":")[0], r[1], bool(r[6]))}
         branches = {r[:2]: r for r in old.execute("SELECT * FROM stores")}
         names = dict(old.execute("SELECT * FROM chains"))
         old.close()
@@ -127,6 +147,7 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict) -> dict
         "products": [merged[k] for k in sorted(merged)],
         "stores": [with_place(branches[k], places) for k in sorted(branches)],
         "towns": places["towns"],
+        "staples": staples(),
         "chains": sorted(names.items())})
 
 

@@ -7,6 +7,7 @@
 - בדיקות: `python3 -m unittest discover -t . -s tests -b`
 - סניפים בודדים: `python3 -m etl.run --chain ramilevy --stores 005 --out data`
 - מיקומי סניפים, כשמוסיפים רשת: `python3 -m etl.locate --catalog data/catalog.sqlite.gz` (דורש `pip install pyarrow requests shapely`)
+- מוצרי יסוד (`etl/staples.json`, התאמה ידנית): `python3 -m etl.staples data` מראה בכמה סניפים כל מוצר נמכר ומחיר חציוני. שינוי שם של מוצר יסוד מנתק אותו מסלים שמורים
 - עדכון האתר: `update.yml`, פעמיים ביום או ידנית. אישור סניף שנעצר: השדה `approve`
 
 ## כללים
