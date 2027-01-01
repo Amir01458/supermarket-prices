@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from etl import build, run, site
-from etl.sources import CHAINS
+from etl.sources import CHAINS, COPIED, Copied
 from tests.test_etl import FakeSource, MILK, TUNA, item, prices
 
 NOW = datetime(2027, 1, 1, 8, 0)
@@ -74,6 +74,16 @@ class Site(unittest.TestCase):
         self.assertIn("ramilevy-003", page)
         self.assertEqual(problems, "")
         self.assertIn("רמי לוי", site.report(self.manifest(ramilevy_3=old, ramilevy_4=old), NOW)[1])
+
+    def test_a_nightly_copy_may_be_older(self):
+        def old(chain, time):
+            return site.report(self.manifest(**{f"{chain}_{n}": {"file_time": time} for n in range(1, 11)}), NOW)
+        page, problems = old("victory", "2026-12-30T05:00:00")
+        self.assertEqual(problems, "")
+        self.assertIn("| ויקטורי * | 10 | 10 | 0 |", page)
+        self.assertIn("מ-36", old("ramilevy", "2026-12-30T05:00:00")[1])
+        self.assertIn("מ-60", old("victory", "2026-12-28T05:00:00")[1])
+        self.assertEqual({c for c, (_, make) in CHAINS.items() if isinstance(make(), Copied)}, set(COPIED))
 
     def test_branches_that_never_had_prices_are_listed_and_are_not_a_problem(self):
         none = {"status": "missing", "note": "no price file published", "file_time": None}

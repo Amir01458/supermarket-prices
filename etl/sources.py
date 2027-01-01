@@ -1,15 +1,18 @@
 """Download files. One class per publishing system, not per chain."""
+import csv
 import html
 import http.cookiejar
+import io
 import json
 import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 
 KINDS = ("PriceFull", "PromoFull", "Stores")
-NAME = re.compile(r"(PriceFull|PromoFull|Stores)(\d{13})-(\d+)(?:-(\d+))?-(\d{8})-?(\d*)")
+NAME = re.compile(r"(PriceFull|PromoFull|Stores)(?:Full)?(\d{13})-(\d+)(?:-(\d+))?-(\d{8})-?(\d*)")
 
 
 def describe(filename):
@@ -133,6 +136,75 @@ class Bina(Listed):
         return self.http.get(where[0]["SPath"])
 
 
+class Copied(Listed):
+    """Chains whose sites answer only in Israel: a copy of their files, in an open dataset.
+
+    github.com/OpenIsraeliSupermarkets downloads them in Israel and publishes every night.
+    All the files of one kind are one table. In each file a cell equal to the one above it
+    is left empty, and '' or NO_BODY is a value that the chain itself did not give.
+    """
+    URL = "https://www.kaggle.com/api/v1/datasets/download/erlichsefi/israeli-supermarkets-2024/"
+    TABLES = {"store_file": "store", "price_full_file": "item", "promo_full_file": "promotion"}
+    FIRST_ROW = re.compile(rb'^[^,"\r\n]+,([^,"\r\n]+\.xml),', re.M)  # only this row names the folder and file
+
+    def __init__(self, folder, name):
+        super().__init__()
+        self.folder, self.name = folder, name
+
+    def listing(self):
+        for table, tag in self.TABLES.items():
+            path = f"{self.folder}/{table}_{self.name}.csv"
+            data = self.http.get(self.URL + urllib.parse.quote(path, safe=""))
+            header = data[:data.index(b"\n")].decode("utf-8-sig").strip().split(",")
+            rows = list(self.FIRST_ROW.finditer(data))
+            for row, after in zip(rows, rows[1:] + [None]):
+                yield row[1].decode(), (data, row.start(), after.start() if after else len(data), header, tag)
+
+    def download(self, link):
+        """The file as it was before it became a table."""
+        data, start, end, header, tag = link
+        root, above = ET.Element("root"), [""] * len(header)
+        for row in csv.reader(io.StringIO(data[start:end].decode(), newline="")):
+            above = [cell or old for cell, old in zip(row, above, strict=True)]
+            fields = dict(zip(header, above))
+            if fields.get("groups", "").startswith("{"):
+                fields["groups"] = json.loads(fields["groups"])
+            root.append(element(tag, fields))
+        return root
+
+
+class HaziHinam(Copied):
+    """Four branches list their fruit and vegetables as a shop of its own, at the same address."""
+    GREENS = {"201": "219", "204": "217", "205": "207", "206": "210"}
+
+    def fetch(self, kind, store=None):
+        got = super().fetch(kind, store)
+        if store is None and got:
+            for el in [el for el in got[1] if el.findtext("storeid") in self.GREENS.values()]:
+                got[1].remove(el)
+        if store not in self.GREENS:
+            return got
+        greens = super().fetch(kind, self.GREENS[store])
+        if not got or not greens:
+            return None  # half a shop would look like one that stopped selling the rest
+        here = {el.findtext("promotionid") for el in got[1]} - {None}
+        both = [el for el in greens[1] if el.findtext("promotionid") not in here]
+        greens[1][:] = both + list(got[1])
+        return min(got[0], greens[0]), greens[1]
+
+
+def element(tag, value) -> ET.Element:
+    el = ET.Element(tag)
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            el.extend(element(name, one) for one in (inner if isinstance(inner, list) else [inner]))
+    elif value not in ("''", "NO_BODY"):
+        el.text = value
+    return el
+
+
+csv.field_size_limit(10 ** 9)  # a promotion with all its products is one cell
+
 CHAINS = {
     "shufersal": ("שופרסל", Shufersal),
     "ramilevy": ("רמי לוי", lambda: Cerberus("RamiLevi")),
@@ -153,4 +225,11 @@ CHAINS = {
     "bareket": ("סופר ברקת", lambda: Bina("superbareket")),
     "citymarket": ("סיטי מרקט", lambda: Bina("citymarketkiryatgat")),
     "ktmarket": ("קיי טי מרקט", lambda: Bina("ktshivuk")),
+    "carrefour": ("קרפור", lambda: Copied("yaynotbitanandcarrefour", "yayno_bitan_and_carrefour")),
+    "victory": ("ויקטורי", lambda: Copied("victorynewsource", "victory_new_source")),
+    "mahsanei": ("מחסני השוק", lambda: Copied("mahsaniashuknewsource", "mahsani_ashuk_new_source")),
+    "hazihinam": ("חצי חינם", lambda: HaziHinam("hazihinam", "hazi_hinam")),
+    "netivhased": ("נתיב החסד", lambda: Copied("netivhased", "netiv_hased")),
+    "hcohen": ("ח. כהן", lambda: Copied("hetcohennewsource", "het_cohen_new_source")),
 }
+COPIED = ("carrefour", "victory", "mahsanei", "hazihinam", "netivhased", "hcohen")

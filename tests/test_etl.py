@@ -47,7 +47,8 @@ def promo(desc, *groups, coupon=0, club="0", extra="", chain="a"):
            f"<PromotionDescription>{desc}</PromotionDescription><ClubID>{club}</ClubID>"
            f"<AdditionalIsCoupon>{coupon}</AdditionalIsCoupon>{extra}"
            f"<Groups>{''.join(groups)}</Groups></Promotion></Promotions></Root>")
-    sold = {MILK: {"key": MILK, "price": 1390}, TUNA: {"key": TUNA, "price": 1390}, HAM: {"key": HAM, "price": 10000}}
+    sold = {code: {"key": code, "price": price, "weighted": int(code == HAM)}
+            for code, price in ((MILK, 1390), (TUNA, 1390), (HAM, 10000))}
     return parse.parse_promos(xml.encode(), chain, sold)[0]
 
 
@@ -127,6 +128,16 @@ class Files(unittest.TestCase):
         self.assertEqual([(s["store"], s["name"], s["address"], s["city"]) for s in got], [("001", "AM:PM אלנבי 69", "", "")])
         self.assertEqual(len(parse.parse_stores(xml.encode(), "politzer")), 2)
 
+    def test_online_and_names_of_the_copied_chains(self):
+        def shop(number, name, kind, address=""):
+            return (f"<Store><StoreId>{number}</StoreId><StoreName>{name}</StoreName>"
+                    f"<StoreType>{kind}</StoreType><Address>{address}</Address></Store>")
+        rows = parse.parse_stores(("<Root>" + shop(20, "20 להבים", 2, "מרכז מסחרי http://x 1")
+                                   + shop(97, "97 אינטרנט", 1) + shop(400, "קרפור סיטי כפר סבא (1030)", 1)
+                                   + "</Root>").encode(), "mahsanei")
+        self.assertEqual([(r["name"], r["address"], r["online"]) for r in rows],
+                         [("להבים", "מרכז מסחרי 1", 0), ("אינטרנט", "", 1), ("קרפור סיטי כפר סבא", "", 0)])
+
     def test_branch_names(self):
         for raw, want in (("זכיין - קדימה ת.", "קדימה"), ("קדימה - זכיין", "קדימה"), ("נטו ח. אגמים", "נטו חיסכון אגמים"),
                           ("AMPM אלנבי", "AM:PM אלנבי"), ("*צפת*", "צפת"), ("ת.ז. 5", "ת.ז. 5")):
@@ -169,6 +180,64 @@ class Files(unittest.TestCase):
         self.assertEqual(describe("Stores7290058140886-000-20270101-050500.xml")[:2],
                          ("Stores", None))
         self.assertIsNone(describe("Price7290058140886-001-001-20270101-070017.gz"))
+
+
+PRICES = f"""found_folder,file_name,storeid,itemcode,itemname,bisweighted,itemprice,quantity\r
+x/A,PriceFull7290696200003-001-205-20261231-050000.xml,205,{MILK},"חלב, 3%",0,5.90,1\r
+,,,{TUNA},"טונה
+בשמן",,,''\r
+x/A,PriceFull7290696200003-001-207-20261231-060000.xml,207,{PEPPER},פלפל,1,5.90,''
+,,,{MILK},חלב,0,,
+x/A,PriceFull7290696200003-001-205-20261230-050000.xml,205,{MILK},ישן,0,1.00,1
+"""
+OFFERS = """found_folder,file_name,promotionid,promotiondescription,clubid,groups
+x/A,PromoFull7290696200003-001-205-20261231-050000.xml,7,חלב ב5,0,"{""group"": {""minpurchaseamount"": ""NO_BODY"", ""promotionitems"": {""promotionitem"": [{""itemcode"": ""%s"", ""rewardtype"": ""3"", ""minqty"": ""1"", ""discountedprice"": ""5""}, {""itemcode"": ""%s"", ""rewardtype"": ""3"", ""minqty"": ""1"", ""discountedprice"": ""5""}]}}}"
+x/A,PromoFull7290696200003-001-207-20261231-060000.xml,7,חלב ב5,0,''
+,,8,פלפל ב4,,''
+""" % (MILK, TUNA)
+SHOPS = """found_folder,file_name,storeid,storename,address,city,storetype
+x/A,StoresFull7290696200003-000-20261231-001702.gz.xml,205,לחי,לחי 16,8300,1
+,,207,ירקות לחי,,,
+"""
+
+
+class CopiedTables(unittest.TestCase):
+    def source(self, make=sources.Copied):
+        source = make("folder", "name")
+        tables = {"store_file": SHOPS, "price_full_file": PRICES, "promo_full_file": OFFERS}
+        source.http = mock.Mock(get=lambda url: next(
+            text.encode() for name, text in tables.items() if f"%2F{name}_name.csv" in url))
+        return source
+
+    def test_a_file_is_what_it_was(self):
+        when, file = self.source().fetch("PriceFull", "205")
+        rows = parse.parse_prices(file, "a")
+        self.assertEqual(when, "20261231050000")  # and not the older one
+        self.assertEqual([(r["name"], r["price"], r["qty"], r["weighted"]) for r in rows.values()],
+                         [("חלב, 3%", 590, "1", 0), ("טונה\nבשמן", 590, "", 0)])
+        self.assertIsNone(self.source().fetch("PriceFull", "999"))
+
+    def test_promotion(self):
+        source = self.source()
+        sold = {i["code"]: i for i in parse.parse_prices(source.fetch("PriceFull", "205")[1], "a").values()}
+        p, = parse.parse_promos(source.fetch("PromoFull", "205")[1], "a", sold)
+        self.assertEqual((kind(p), p["club"], p["min_purchase"], p["keys"]),
+                         (("unit_price", 1, 500, None), None, None, sorted([MILK, TUNA])))
+
+    def test_produce_listed_as_another_shop_is_part_of_the_branch(self):
+        source = self.source(sources.HaziHinam)
+        self.assertEqual([b["store"] for b in parse.parse_stores(source.fetch("Stores")[1], "a")], ["205"])
+        when, file = source.fetch("PriceFull", "205")
+        rows = parse.parse_prices(file, "a")
+        self.assertEqual((when, len(rows), rows[MILK]["name"]), ("20261231050000", 3, "חלב, 3%"))
+        ids = [el.findtext("promotionid") for el in source.fetch("PromoFull", "205")[1]]
+        self.assertEqual(ids, ["8", "7"])  # the one that both have is there once
+
+    def test_half_a_shop_is_no_shop(self):
+        source = self.source(sources.HaziHinam)
+        source.fetch("Stores")
+        del source.files["PriceFull", "207"]
+        self.assertIsNone(source.fetch("PriceFull", "205"))
 
 
 class Places(unittest.TestCase):
@@ -341,6 +410,44 @@ class Promos(unittest.TestCase):
                 "<PromotionDays>1,2,3,4,5,6,7</PromotionDays>")))
         self.assertEqual(hours("06:48:00.000", "23:59:00.000"), ("unit_price", 1, 280, None))
         self.assertEqual(hours("16:00:00.000", "18:00:00.000"), TEXT)
+
+    def test_lasts_until_the_end_of_its_last_day(self):
+        def span(start, end, hours=""):
+            p = promo("פסטה ב2.80", group((MILK, 3, 1, "2.80", "")), extra=(
+                f"<PromotionStartDateTime>{start}</PromotionStartDateTime>"
+                f"<PromotionEndDateTime>{end}</PromotionEndDateTime>{hours}"))
+            return p["kind"], p["start"], p["end"]
+        self.assertEqual(span("2026-12-31T00:00:00.000", "2027-01-01T00:00:00.000"),
+                         ("unit_price", "2026-12-31T00:00:00", "2027-01-01T23:59:59"))
+        self.assertEqual(span("2026-12-31T00:00:00.000", "2027-01-01T00:00:00.000",
+                              "<PromotionStartHour>16:00:00</PromotionStartHour>"),
+                         ("unit_price", "2026-12-31T16:00:00", "2027-01-01T23:59:59"))
+        self.assertEqual(span("2026-12-31T06:00:00", "2027-01-01T14:00:00")[1:],
+                         ("2026-12-31T06:00:00", "2027-01-01T14:00:00"))
+        self.assertEqual(span("", "")[1:], ("", ""))
+
+    def test_rate_of_one_out_of_the_bundle(self):
+        self.assertEqual(parse.whole_rate("8.16", "2", "27"), "15.09")  # shelf price 15.90
+        self.assertEqual(parse.whole_rate("22.73", "0.2", "17"), "5.56")  # 90 a kilo
+        self.assertEqual(parse.whole_rate("15.87", "1", "15.9"), "15.87")
+        two = group((MILK, 10, 2, "20", "16.32"))  # really 28.06% off
+        self.assertEqual(kind(promo("2ב20 שוקולד", two, chain="victory")), ("bundle", 2, 2000, None))
+        self.assertEqual(kind(promo("2ב20 שוקולד", two)), TEXT)
+
+    def test_chains_where_the_deposit_is_in_every_price(self):
+        two = group((MILK, 10, 2, "24", "9.47"))
+        self.assertEqual(kind(promo("מוגז 2 ב24-כולל פיקדון", two, chain="hcohen")), ("bundle", 2, 2400, None))
+
+    def test_one_kilo_is_only_how_the_price_is_written(self):
+        g = group((HAM, 3, 1, "79", "21"))
+        self.assertEqual(kind(promo("פסטרמה ב7.90ש ל100ג", g, chain="mahsanei")), ("unit_price", None, 7900, None))
+
+    def test_a_sentence_that_restricts_nobody(self):
+        def says(words):
+            return kind(promo("2.80 פסטה", group((MILK, 3, 1, "2.80", "")),
+                              extra=f"<AdditionalRestrictions>{words}</AdditionalRestrictions>"))
+        self.assertEqual(says("הרשת רשאית להפסיק את המבצע בכל עת ללא הודעה מוקדמת"), ("unit_price", 1, 280, None))
+        self.assertEqual(says("לחברי מועדון בלבד"), TEXT)
 
     def test_bottle_deposit_is_not_part_of_the_price(self):
         def beer(paid):

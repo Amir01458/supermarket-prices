@@ -44,6 +44,12 @@ BRANDS = {
     "bareket": r"סופר ברקת|super ?bareket",
     "citymarket": r"סיטי ?מרקט|city ?market",
     "ktmarket": r"קיי ?טי מרקט|קי?טי מרקט|kt ?market",
+    "carrefour": r"קרפור|carr?ef+our|יינות ביתן|(?:yei?not|yayno) ?bitan|מגה בעיר|mega ba.?ir",
+    "victory": r"ויקטורי(?!ה)|victory (?:super|city|market)|super ?victory",
+    "mahsanei": r"מחסני השוק|ma[ck]?h?s[ae]?nei? ?ha.?shuk",
+    "hazihinam": r"חצי חינם|[ck]?hat?zi ?[ck]?hinn?am",
+    "netivhased": r"נתיב החסד|(?<![א-ת])בר[- ]?כל(?:ית)?(?![א-ת])|שירה מרקט|netiv ?ha.?[ck]?hes+ed",
+    "hcohen": r"(?<![א-ת])ח\.? ?כהן (?:סיטונ|שיווק|מרכול|סופר|מזון)",
 }
 
 
@@ -151,12 +157,13 @@ ALIASES = {"תל אביב": "תל אביב יפו", "מודיעין": "מודי�
 
 def words(text):
     text = re.sub(r"[\"'׳״’`]", "", text or "").translate(FINALS).replace("יי", "י").replace("וו", "ו")
+    text = text.replace("קינג גורג", "המלכ גורג").replace("הילל", "הלל")
     return [w for w in re.findall(r"[א-ת]{2,}", text) if w not in SKIP]
 
 
 @functools.cache
 def alike(a, b):
-    return a == b or (min(len(a), len(b)) >= 4 and abs(len(a) - len(b)) <= 2
+    return a == b or (min(len(a), len(b)) >= 4 and abs(len(a) - len(b)) <= 1 + (a[0] == b[0])
                       and len(set(a) & set(b)) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.82)
 
 
@@ -183,6 +190,11 @@ def likeness(a, b):
     short, long = sorted((a, b), key=len)
     if short and all(any(alike(x, y) for y in long) for x in short) and (len(short) > 1 or alike(a[-1], b[-1])):
         return 0.6 + 0.2 * len(short) / len(long) + 0.1 * ({*short} <= {*long})
+    # One common word, when each has quite another one of its own, is another street.
+    rest = [[x for x in one if not any(alike(x, y) for y in two)] for one, two in ((a, b), (b, a))]
+    if len(a) - len(rest[0]) < 2 and all(rest) and difflib.SequenceMatcher(
+            None, " ".join(rest[0]), " ".join(rest[1])).ratio() < 0.7:
+        return 0
     return min(overlap(a, b), 0.6)
 
 
@@ -191,13 +203,22 @@ class Finder:
         self.towns, self.inside, self.shops = towns, inside, shops
         self.villages = {tuple(words(name)): at for name, at in villages.items() if words(name)}
         self.town_words = {w for name in towns for w in words(name)}
+        self.own_words = {at: {*words(name), *split(name)[0]} for name, at in towns.items()}
         self.streets, self.houses = defaultdict(list), defaultdict(list)
+        self.cells = defaultdict(set)  # street names by tenth of a degree
         for name, at in streets:
-            self.streets[split(name)[0]].append(at)
+            street = split(name)[0]
+            self.streets[street].append(at)
+            self.cells[int(at[0] * 10), int(at[1] * 10)].add(street)
         for address, at in houses:
             street, number = split(address)
             if street and number:
                 self.houses[street].append((number, at))
+
+    @functools.lru_cache(None)
+    def around(self, town):
+        x, y = int(town[0] * 10), int(town[1] * 10)
+        return sorted(set().union(*(self.cells.get((x + i, y + j), ()) for i in range(-2, 3) for j in range(-2, 3))))
 
     @functools.lru_cache(None)
     def pieces(self, name, town):
@@ -206,12 +227,15 @@ class Finder:
 
     def street(self, address, town):
         """The street in this town with the closest name, and its pieces."""
-        want = split(address)[0]
+        want, own = split(address)[0], self.own_words[town]
         best, name = 0, ()
-        for other in list(self.streets):
-            score = likeness(want, other)
-            if score >= 0.5 and score > best and self.pieces(other, town):
-                best, name = score, other
+        # The name of the town at the end of an address is not its street.
+        for want in dict.fromkeys((want, tuple(w for w in want if w not in own))):
+            for other in self.around(town) if not name else ():
+                score = likeness(want, other)
+                if score >= 0.5 and score > best and any(
+                        alike(w, x) for w in want if w not in own for x in other) and self.pieces(other, town):
+                    best, name = score, other
         if not name:
             return (), []
         found = self.pieces(name, town)
@@ -264,6 +288,10 @@ class Finder:
             pairs += [(score, x["sure"], i, x) for x in near if (score := self.score(s, streets[i][1], x)) >= 2]
         taken = set()
         for _, _, i, shop in sorted(pairs, key=lambda p: p[:3], reverse=True):
+            pieces = streets[i][1]
+            if pieces and min(km(p, shop["at"]) for p in pieces) > 0.5 and self.house(
+                    stores[i]["address"], self.towns[stores[i]["city"]], *streets[i]):
+                continue  # the map has this shop on the wrong street: two of Victory's are swapped
             if i not in out and id(shop) not in taken:
                 taken.add(id(shop))
                 out[i] = (shop["at"], "place")

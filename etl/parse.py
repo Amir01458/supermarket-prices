@@ -27,8 +27,10 @@ def unpack(raw: bytes) -> bytes:
     return data
 
 
-def parse_xml(raw: bytes) -> ET.Element:
+def parse_xml(raw: bytes | ET.Element) -> ET.Element:
     """Parse, whatever the encoding, with lower-case tags and no namespaces."""
+    if isinstance(raw, ET.Element):
+        return raw
     data = unpack(raw)
     try:
         root = ET.fromstring(data)
@@ -128,12 +130,14 @@ def parse_prices(raw: bytes, chain: str) -> dict:
 
 
 def known(value: str) -> str:
-    """Some chains write "unknown" or 0 where they have nothing to say."""
+    """Some chains write "unknown" or 0 where they have nothing to say, or a link."""
+    value = " ".join(re.sub(r"https?\S*", "", value).split())
     return "" if value.lower() in ("unknown", "0") else value
 
 
-def branch_name(value: str) -> str:
+def branch_name(value: str, number: str = "") -> str:
     """The name on the sign, without the chain's own marks: "זכיין - קדימה ת." is קדימה."""
+    value = re.sub(rf"^\s*{number.lstrip('0') or '-'}\s|\(\d+\)|[#@]", " ", value)
     before, _, after = value.partition("זכיין")
     value = re.sub(r"(?i)\bam\s?-?\s?pm(?![a-z])-?", "AM:PM ", before.strip(" -*/") or after)
     value = re.sub(r"\*|(?<=\s)(?:ת\.|ס\.מ)(?=\s|$)", " ", value).replace("נטו ח.", "נטו חיסכון ")
@@ -148,6 +152,10 @@ NOT_SUPERMARKETS = {"doralon": {"002"}}
 NOT_A_SHOP = re.compile("מסעדה|פודטראק|קיטש|וולט|פארם פלוס|ספירות|ספירת|חברה ראשית|(?<![א-ת])מחסן(?![א-ת])")
 
 
+ONLINE = re.compile("^אונליין|אינטרנט")
+TYPE_IS_WRONG = ("mahsanei",)  # it marks two shops, in Lehavim and Ein Yahav, as online
+
+
 def parse_stores(raw: bytes, chain: str) -> list:
     root = parse_xml(raw)
     skip = {id(el) for sub in root.iter("subchain") for el in sub.iter("store")
@@ -159,10 +167,11 @@ def parse_stores(raw: bytes, chain: str) -> list:
             branch = {
                 "chain": chain,
                 "store": sid.zfill(3),
-                "name": branch_name(text(el, "storename")),
+                "name": branch_name(text(el, "storename"), sid),
                 "address": known(text(el, "address")),
                 "city": known(text(el, "city")),
-                "online": int(text(el, "storetype") == "2" or text(el, "storename").startswith("אונליין")),
+                "online": int(bool(ONLINE.search(text(el, "storename")))
+                              or text(el, "storetype") == "2" and chain not in TYPE_IS_WRONG),
             }
             # Some lists have a branch several times, and only one of them in full.
             old = out.get(branch["store"])
@@ -183,6 +192,9 @@ BOTTLE = 30  # agorot
 PACKS = (1, 4, 6, 12, 24)  # bottles in one item. 1.20 is also the deposit of a returnable bottle.
 # These leave the deposit out of the number, and only the text has it: 19.40 for "2 ב20".
 DEPOSIT_APART = ("zolvebegadol", "bareket")
+RATE_OF_ONE = ("victory", "mahsanei", "hcohen")
+# Their own rates show that the deposit is in the shelf price too, so there is nothing to take off.
+DEPOSIT_INSIDE = (*RATE_OF_ONE, "hazihinam")
 N_FOR_P = re.compile(r"(?<![\d.])(\d+)\s*-?\s*ב-?\s*(\d+(?:\.\d+)?)")
 WEIGHT_FOR_P = re.compile(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(ק"?ג|גרם|גר|ג)?\s*-?\s*ב\s*-?\s*(\d+(?:\.\d+)?)')
 PER_100_GRAMS = re.compile(r"100\s*גר?ם?|ל\s*100\b")
@@ -197,7 +209,7 @@ def deposit(item: dict) -> int:
     plus the deposit, and that is exact enough to tell how many bottles there are.
     """
     rate, qty, price = decimal(item["rate"]), decimal(item["min_qty"]), agorot(item["price"])
-    if "." not in item["rate"] or not (item["shelf"] and price and qty) or qty < 1 or not 0 < rate < 100:
+    if item["deposit_inside"] or "." not in item["rate"] or not (item["shelf"] and price and qty) or qty < 1 or not 0 < rate < 100:
         return 0
     paid = 1 - rate / 100
     extra = price / (qty * paid) - item["shelf"]
@@ -275,7 +287,7 @@ def classify(p: dict, groups: list) -> tuple:
             return unknown
         p["from_qty"] = float(qty)
         return ("bundle", float(found[0]), found[1], None)
-    qty = None if any_weight else int(qty)
+    qty = None if any_weight or (qty == 1 and p["by_kilo"]) else int(qty)
 
     if reward == "2":
         rates = {decimal(i["rate"]) for i in items}
@@ -303,11 +315,11 @@ def classify(p: dict, groups: list) -> tuple:
                 kilo = items[0]["per_unit"]
             if has_exact_rates(items) and not fits_rate(items, 1, price) and fits_rate(items, 1, kilo, 1):
                 price = kilo
-            if said and said * 10 == price and PER_100_GRAMS.search(desc):
-                said = price
+        if said and said * 10 == price and PER_100_GRAMS.search(desc):
+            said = price
     extra = min(deposit(i) for i in items) * (qty or 1)
     bottle = DEPOSIT.search(desc)
-    if bottle and not extra:
+    if bottle and not extra and not items[0]["deposit_inside"]:
         # Shufersal's rates are whole numbers, but its text gives the price without the
         # deposit, right before that word: "ישח 34.60 פקדון יין".
         said = said or agorot(bottle[1])
@@ -343,13 +355,37 @@ def club_name(value: str) -> str | None:
     return joined.join(n for n in names if n) or "מועדון"
 
 
+# Victory says of almost every promotion that it may stop it without notice. Nobody is left out by that.
+NO_RESTRICTION = ("", "הרשת רשאית להפסיק את המבצע בכל עת ללא הודעה מוקדמת")
+
+
+def whole_rate(rate: str, qty: str, price: str) -> str:
+    """The discount on all of a bundle, from the one that Victory's publisher works out.
+
+    "2 ב27" on 15.90 is 15.09% off. It writes 8.16: the 2.40 saved on one, out of 27 + 2.40.
+    """
+    part, n, paid = decimal(rate), decimal(qty), decimal(price)
+    if not part or not n or not paid or not 0 < part < 100 or n == 1 or n < 0 or paid < 0:
+        return rate
+    saved = n * paid * part / (100 - part)
+    return f"{100 * saved / (paid + saved):.2f}"
+
+
 def part_time(el) -> bool:
     """Valid only on some days or hours. The hours often just repeat the first and last moment."""
     days = set(re.findall(r"\d", text(el, "promotiondays")))
-    if text(el, "additionalrestrictions") or (days and not days >= set("1234567")):
+    if text(el, "additionalrestrictions") not in NO_RESTRICTION or (days and not days >= set("1234567")):
         return True
-    return any(text(el, hour)[:5] not in ("", text(el, moment)[11:16]) for hour, moment in (
-        ("promotionstarthour", "promotionstartdatetime"), ("promotionendhour", "promotionenddatetime")))
+    start, end = text(el, "promotionstarthour")[:5], text(el, "promotionendhour")[:5]
+    if not start or not end:
+        return False  # one of them alone is the moment that it all starts or ends
+    return (start not in ("", "00:00", "00:01", text(el, "promotionstartdatetime")[11:16])
+            or end not in ("", "23:59", text(el, "promotionenddatetime")[11:16]))
+
+
+def moment(day: str, hour: str, usual: str) -> str:
+    """Many chains write the last day alone, as its first moment, and go on selling until it is over."""
+    return day[:19] if day[11:19].strip("0:") or not day else f"{day[:10]}T{hour[:8] or usual}"
 
 
 def most(items: list, limit) -> str | None:
@@ -375,15 +411,18 @@ def parse_promos(raw: bytes, chain: str, products: dict) -> list:
         desc = text(el, "promotiondescription")
         for g in el.iter("group"):
             rows = list(g.iter("promotionitem"))
+            whole = whole_rate if chain in RATE_OF_ONE else lambda rate, qty, price: rate
             items = [{
                 "key": products[text(i, "itemcode")]["key"],
                 "shelf": products[text(i, "itemcode")]["price"],
+                "weighted": products[text(i, "itemcode")]["weighted"],
                 "reward": text(i, "rewardtype"),
                 "min_qty": text(i, "minqty"),
                 "max_qty": text(i, "maxqty"),
-                "rate": text(i, "discountrate"),
+                "rate": whole(text(i, "discountrate"), text(i, "minqty"), text(i, "discountedprice")),
                 "price": text(i, "discountedprice"),
                 "per_unit": agorot(text(i, "discountedpricepermida")),
+                "deposit_inside": chain in DEPOSIT_INSIDE,
             } for i in rows if text(i, "itemcode") in products]
             amount = agorot(text(g, "minpurchaseamount"))
             least = max(least or 0, amount or 0) or None
@@ -400,8 +439,8 @@ def parse_promos(raw: bytes, chain: str, products: dict) -> list:
         p = {
             "ext_id": text(el, "promotionid"),
             "description": desc,
-            "start": text(el, "promotionstartdatetime")[:19],
-            "end": text(el, "promotionenddatetime")[:19],
+            "start": moment(text(el, "promotionstartdatetime"), text(el, "promotionstarthour"), "00:00:00"),
+            "end": moment(text(el, "promotionenddatetime"), text(el, "promotionendhour"), "23:59:59"),
             "club": club,
             "coupon": text(el, "additionaliscoupon") == "1" or bool(COUPON.search(desc)),
             "restricted": unclear or part_time(el),
@@ -410,6 +449,8 @@ def parse_promos(raw: bytes, chain: str, products: dict) -> list:
             "min_purchase": least,
             "from_qty": None,
             "deposit_apart": chain in DEPOSIT_APART,
+            # There "1" is only the price of a kilo, and any weight gets it: "בשר טחון ב45ש"ח לק"ג".
+            "by_kilo": chain in RATE_OF_ONE and all(i["weighted"] for items in groups for i in items),
         }
         p["kind"], p["min_qty"], p["price"], p["rate"] = classify(p, groups)
         p["keys"] = sorted({i["key"] for items in groups for i in items})
