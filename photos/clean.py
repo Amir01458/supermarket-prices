@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 from ai_edge_litert.interpreter import Interpreter
-from PIL import Image
+from PIL import Image, ImageOps
 from scipy import ndimage
 
 SIZE = 192
@@ -44,13 +44,29 @@ class Cutter:
         found = np.isin(kind, (2, 3)).astype(np.uint8) * 255  # skin of the body and of the face
         return np.asarray(Image.fromarray(found).resize(im.size)) > 127
 
+    def masks(self, im: Image.Image) -> tuple:
+        return (self.run(self.isnet, im, 1024, 0.5, 1.0),
+                self.run(self.u2net, im, 320, (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)) > 0.5)
+
     def cut(self, im: Image.Image) -> tuple:
-        """(how well the networks agree, the pack on white), or (0, None)."""
-        mask = self.run(self.isnet, im, 1024, 0.5, 1.0)
+        """(how good it seems, up to 1, the pack on white), or (0, None)."""
+        mask, other = self.masks(im)
+        found = self.judge(im, mask, other)
+        if found[1]:
+            return found
+        # When the pack fills the photo, they see only the print on it. With white around it they see the pack.
+        # Then they take all of the photo easily, so what they saw before has to reach from side to side.
+        seen = (mask > 0.5) | other
+        if min(seen.any(0).mean(), seen.any(1).mean()) < 0.7:
+            return 0, None
+        wide = ImageOps.expand(im, max(im.size) // 8, "white")
+        agree, page = self.judge(wide, *self.masks(wide))
+        return agree * 0.9, page
+
+    def judge(self, im: Image.Image, mask: np.ndarray, other: np.ndarray) -> tuple:
         on = mask > 0.5
         if on.mean() < 0.05:
             return 0, None
-        other = self.run(self.u2net, im, 320, (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)) > 0.5
         agree = float((on & other).sum() / (on | other).sum())
         parts, count = ndimage.label(on)
         sizes = ndimage.sum(on, parts, range(1, count + 1))
