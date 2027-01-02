@@ -96,7 +96,7 @@ def run(chain, stores, out, approve=(), source=None, workers=4):
 
 def worth_another_try(entry, now) -> bool:
     """Not for a branch whose saved prices are from the last day: some sites, such as Osher Ad's,
-    are empty from midnight until the files of the new day come."""
+    are empty from midnight until the first files of the new day, at 07:00 to 08:00."""
     if entry["status"] == "missing" and entry.get("file_time"):
         return now - datetime.fromisoformat(entry["file_time"]) > timedelta(hours=24)
     return entry["status"] != "ok"

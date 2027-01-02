@@ -1,7 +1,7 @@
 # Twice a day: bring back the published data, update it, publish it again.
 name: Update prices
 on:
-  schedule: # UTC. Shufersal publishes at about 03:00 Israel time, and Osher Ad at about 14:00.
+  schedule: # UTC. Shufersal publishes at about 03:00 Israel time, and Osher Ad last at about 14:00.
     - cron: "41 4 * * *"
     - cron: "23 13 * * *"
   workflow_dispatch:
