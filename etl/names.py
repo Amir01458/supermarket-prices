@@ -77,7 +77,9 @@ def measure(offers: list) -> tuple:
         return None, "", 1
     total = max(votes, key=lambda much: (votes[much], much))
     kind = max((u for much, u in units if much == total), key=lambda u: units[total, u])
-    if kind not in ("גרם", "מיליליטר") or any("בודד" in name for name, _, _ in offers):
+    # 25 tea bags of 2 grams are one box.
+    tea = total < 200 and any(re.search(r"(?<![א-ת])תה(?![א-ת])", name) for name, _, _ in offers)
+    if kind not in ("גרם", "מיליליטר") or tea or any("בודד" in name for name, _, _ in offers):
         return total, kind, 1
     grouped = sum(bool(PACK.search(name)) for name, _, _ in offers) * 3 >= len(offers)
     many = Counter()

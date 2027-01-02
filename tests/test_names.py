@@ -32,6 +32,9 @@ class Names(unittest.TestCase):
         self.assertEqual(best([("פיתות כוסמין שמינייה 400 גר", "400", G), ("פיתות כוסמין 8 * 50 גרם", "400", G)])[1:], ("400", G, 8))
         self.assertEqual(best([("קינדר בואנו וופל לבן שלישייה 39x3 גר", "117", G)])[1:], ("117", G, 3))
 
+    def test_a_box_of_tea_bags_is_not_a_pack(self):
+        self.assertEqual(best([("תה ירוק יסמין 25 שקי 2*25 גרם", "50", G), ("תה ירוק יסמין", "50", G)])[1:], ("50", G, 1))
+
     def test_a_name_cut_in_the_middle(self):
         self.assertEqual(best([("עוגת הבית שיש אסם 40", "400.00", G), ("עוגת הבית שיש אסם 400 גר", "400", G)])[0], "עוגת הבית שיש אסם 400 גר")
 
