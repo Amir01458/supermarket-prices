@@ -17,7 +17,8 @@ SIZE = re.compile(rf"({NUMBER})\s*({UNIT}){END}")
 TIMES = re.compile(rf"(?<!\d)(?<!\d\.)({NUMBER})\s*(?:({UNIT}|{PIECES}){END})?\s*[*xX×]\s*({NUMBER})\s*(?:({UNIT}|{PIECES}){END})?")
 COUNT = re.compile(rf"(?<!\d)(?<!\d\.)(\d+)\s*(?:{PIECES}){END}")
 #: Said of several packs sold as one.
-PACKS = {2: r"זוג|זוגי", 3: r"שלישי\S*", 4: r"רביעי\S*", 5: r"חמישי\S*", 6: r"ש?שישי\S*", 8: r"שמיני\S*", 10: r"עשירי\S*", 12: r"תריסר"}
+# "בייגלה שמיניות" is a shape.
+PACKS = {2: r"זוג|זוגי", 3: r"שלישי\S*", 4: r"רביעי\S*", 5: r"חמישי\S*", 6: r"ש?שישי\S*", 8: r"שמיני(?!ות)\S*", 10: r"עשירי\S*", 12: r"תריסר"}
 PACK = re.compile(rf"(?<![א-ת])(?:מארז|מאגדת|מולטיפק|{'|'.join(PACKS.values())})(?![א-ת])")
 #: Notes of the supplier or the chain to itself.
 NOTES = re.compile(r"^\d{6,}(?!\d)|\(\s*\d{1,3}\s*\)|(?<!\S)1/\d+(?!\S)|\((?:מחיר לארגז|פסח)\)|יצרן\s*/\s*מותג.*|יצרן/מות\S*.*|\(?אין חזרות\)?|(?<!\d)20[12]\d(?!\d)|(?<![א-ת])(?:חדש|בארגז|בקרטון|פיקוח|מבצע)(?![א-ת])")
@@ -90,6 +91,20 @@ def measure(offers: list) -> tuple:
     if not votes:
         return None, "", 1
     total = max(votes, key=lambda much: (votes[much], much))
+    sizes = lambda much: {at for size, who in voters.items() if size in votes and abs(size - much) <= 0.06 * much for at in who}
+    written = {(n, much) for name, _, _ in offers for n, much in multiples(name)}
+
+    def multiplied(n: int, much: float) -> bool:
+        """"חמישייה 102.5 גרם" may be the five together. Then hardly anyone states more, or someone writes "5*20 גרם"."""
+        whole = sizes(n * much)
+        one = sizes(much) - whole
+        return any(n == m and abs(n * each - much) <= 0.06 * much for m, each in written) or len(one) >= 4 and len(whole) * 3 < len(one)
+
+    for n, much in sorted(written):
+        # One wrong total can win where the right one is rounded to 102, 103 and 104.
+        if near(n * much, total) and multiplied(n, much):
+            total = max((size for size in votes if abs(size - much) <= 0.06 * much), key=lambda size: (votes[size], size), default=total)
+            break
     kind = max((u for much, u in units if much == total), key=lambda u: units[total, u])
     # 25 tea bags of 2 grams are one box.
     tea = total < 200 and any(re.search(r"(?<![א-ת])תה(?![א-ת])", name) for name, _, _ in offers)
@@ -98,7 +113,7 @@ def measure(offers: list) -> tuple:
     grouped = sum(bool(PACK.search(name)) for name, _, _ in offers) * 3 >= len(offers)
     called_pack = any(PACK.search(name) for name, _, _ in offers)
     many = Counter()
-    others = lambda whole, at: any(near(much, whole) and who - {at} for much, who in voters.items() if much in votes)
+    counts = {n for n, said in PACKS.items() if any(re.search(rf"(?<![א-ת])(?:{said})(?![א-ת])", name) for name, _, _ in offers)}
     sure = set()
     for at, (name, _, _) in enumerate(offers):
         pairs = set(multiples(name))
@@ -109,17 +124,22 @@ def measure(offers: list) -> tuple:
         if called_pack:  # "מארז 330 מל" of 1320
             pairs |= {(round(total / much), much) for its, much in (base(*m) for m in SIZE.findall(name)) if its == kind and 2 <= total / much <= 12 and near(round(total / much) * much, total)}
         for n, much in pairs:
+            if much in counts and n not in counts:  # "35*10 גרם" of what others call ten
+                n, much = int(much), float(n)
             if near(n * much, total):
                 many[n, total] += 1
-            elif grouped and near(much, total):  # most give the size of one of them
+            elif grouped and near(much, total):
+                # Most give the size of one of them.
+                if multiplied(n, much):
+                    continue
                 many[n, n * much] += 1
-                if others(n * much, at):
+                if sizes(n * much) - {at}:
                     sure.add((n, n * much))
     # One chain alone may have multiplied what is already the whole.
     many = {p: times for p, times in many.items() if (near(p[1], total) or times > 1 or p in sure or len(offers) == 1) and p[1] >= 5 * p[0]}
     if not many:
         return total, kind, 1
-    n, whole = max(many, key=lambda p: (near(p[1], total), many[p], -p[0]))
+    n, whole = max(many, key=lambda p: (near(p[1], total), many[p] + (p[0] in counts), -p[0]))
     return whole, kind, n
 
 

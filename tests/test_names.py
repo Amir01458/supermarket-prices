@@ -30,6 +30,20 @@ class Names(unittest.TestCase):
         said = [("קינדר טריס חמישייה 102.5 גר", "103", G), ("קינדר טריס", "102.5", G), ("קינדר טריס 5 * 102 גרם", "510", G)]
         self.assertEqual(best(said)[1:], ("102.5", "גרם", 1))
 
+    def test_five_together_are_not_five_times_as_much(self):
+        right = [("קינדר טריס חמישייה 102.5 גר", "102.5", G)] * 9
+        self.assertEqual(best(right + [("קינדר טריס 5 * 102 גרם", "510", G), ("קינדר טריס חמישיה 5*102 גרם", "510", G)])[1:], ("102.5", "גרם", 1))
+        # Also when they round it in different ways, or write what is inside.
+        said = [("הפי היפו חמישיה", str(n), G) for n in (102, 103, 104, 103.5)] + [("הפי היפו 5*20 גרם", "100", G)]
+        self.assertEqual(best(said + [("הפי היפו חמישיה 5 * 103.4 גרם", "517", G)] * 3)[2:], ("גרם", 1))
+        # Of a six-pack some do give the whole.
+        each = [("שישיית עגבניות 400 גרם", "400", G)] * 6
+        self.assertEqual(best(each + [("עגבניות 6*400 גרם", "2400", G)] * 3)[1:], ("2400", "גרם", 6))
+
+    def test_pretzels_in_the_shape_of_an_eight(self):
+        said = [("בייגלה שמיניות קטנות 400 גרם", "400", G)] * 3 + [("בייגלה שמיניות אסם 12*400 גרם", "400", G)] * 2
+        self.assertEqual(best(said)[1:], ("400", "גרם", 1))
+
     def test_a_pack_whose_size_comes_first(self):
         self.assertEqual(best([("רביעיית טונה בשמן זית 140X4 גרם", "560", G), ("טונה בשמן זית", "560", G)])[1:], ("560", "גרם", 4))
         self.assertEqual(best([("המבורגר גומי מיני 9 גרם * 20 יח' בשקית 180 גרם", "180", G)])[3], 20)
