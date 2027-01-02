@@ -1,0 +1,51 @@
+{
+ "shufersal": [
+  {"id": "shufersal-card", "name": "כרטיס אשראי שופרסל", "card": true, "groups": ["מועדון אשראי של הקמעונאי"]}
+ ],
+ "ramilevy": [
+  {"id": "ramilevy-club", "name": "מועדון רמי לוי", "card": false, "groups": ["מועדון שיווק השקמה"]},
+  {"id": "ramilevy-card", "name": "כרטיס אשראי רמי לוי", "card": true, "groups": ["מועדון לקוחות אשראי"]}
+ ],
+ "yohananof": [
+  {"id": "yohananof-club", "name": "מועדון יוחננוף", "card": false, "groups": ["מועדון עובדים"]}
+ ],
+ "tivtaam": [
+  {"id": "tivtaam-club", "name": "מועדון טיב טעם", "card": false, "groups": ["המועדון החדש"]}
+ ],
+ "keshet": [
+  {"id": "keshet-club", "name": "מועדון קשת טעמים", "card": false, "groups": ["מועדון", "חברי מועדון"]}
+ ],
+ "doralon": [
+  {"id": "ampm-gold", "name": "מועדון AM:PM, דרגת זהב", "card": false, "groups": ["זהב"]},
+  {"id": "ampm-platinum", "name": "מועדון AM:PM, דרגת פלטינום", "card": false, "groups": ["פלטינום"]},
+  {"id": "ampm-online", "name": "מועדון אונליין AM:PM", "card": false, "groups": ["מועדון אונליין AM:PM"]}
+ ],
+ "dabach": [
+  {"id": "dabach-club", "name": "מועדון סאלח דבאח", "card": false, "groups": ["מועדון סאלח דאבח", "מועדון"]}
+ ],
+ "kingstore": [
+  {"id": "kingstore-club", "name": "מועדון קינג סטור", "card": false, "groups": ["מועדון לקוחות"]}
+ ],
+ "shukhair": [
+  {"id": "simply-club", "name": "סימפלי קלאב", "card": false, "groups": ["סימפלי קלאב"]}
+ ],
+ "shefa": [
+  {"id": "simply-club", "name": "סימפלי קלאב", "card": false, "groups": ["לקוחות מועדון סימפלי קלאב"]}
+ ],
+ "carrefour": [
+  {"id": "carrefour-app", "name": "מועדון קרפור באפליקציה", "card": false, "groups": ["מועדון אפליקציה"]},
+  {"id": "carrefour-card", "name": "כרטיס אשראי קרפור", "card": true, "groups": ["מועדון קרפור אשראי"]}
+ ],
+ "victory": [
+  {"id": "victory-card", "name": "כרטיס אשראי מקס ויקטורי", "card": true, "groups": ["מועדון"]}
+ ],
+ "mahsanei": [
+  {"id": "mahsanei-card", "name": "W CARD של מחסני השוק", "card": true, "groups": ["מועדון"]}
+ ],
+ "netivhased": [
+  {"id": "netiv-club", "name": "מועדון נתיב", "card": false, "groups": ["מועדון נתיב"]},
+  {"id": "barkaltov-club", "name": "מועדון ברכל טוב", "card": false, "groups": ["מועדון ברכלטוב"]},
+  {"id": "shiramarket-club", "name": "מועדון שירה מרקט", "card": false, "groups": ["מועדון לקוחות שירה מרקט"]},
+  {"id": "tzeetzaeinu-club", "name": "מועדון אנחנו וצאצאינו", "card": false, "groups": ["מועדון הטבות אנחנו וצאצאינו"]}
+ ]
+}

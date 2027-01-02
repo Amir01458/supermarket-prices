@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from collections import Counter
 from datetime import date, timedelta
@@ -36,6 +37,8 @@ CREATE TABLE stores(chain TEXT, store TEXT, name TEXT, address TEXT, city TEXT,
 CREATE TABLE towns(name TEXT PRIMARY KEY, lat REAL, lon REAL, size INTEGER) WITHOUT ROWID;
 CREATE TABLE chains(chain TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
 CREATE TABLE staples(name TEXT PRIMARY KEY, also TEXT, weighted INTEGER, keys TEXT);
+CREATE TABLE clubs(chain TEXT, id TEXT, name TEXT, card INTEGER, PRIMARY KEY(chain, id)) WITHOUT ROWID;
+CREATE TABLE club_promos(chain TEXT, club TEXT, id TEXT, PRIMARY KEY(chain, club, id)) WITHOUT ROWID;
 """
 PRODUCT_COLS = ("key", "name", "qty", "unit", "weighted")
 STORE_COLS = ("chain", "store", "name", "address", "city", "online")
@@ -126,19 +129,35 @@ def staples() -> list:
     return rows
 
 
-def count_sold(out: Path) -> Counter:
-    """In how many branches each product was sold lately. The search shows the common ones first."""
-    sold = Counter()
+def survey(out: Path) -> tuple:
+    """In how many branches each product was sold lately, and the (chain, club) of their promotions.
+
+    The search shows the common products first.
+    """
+    sold, clubs = Counter(), set()
     for path in (out / "stores").glob("*.sqlite.gz"):
         db = open_db(path)
         sold.update(key for key, in db.execute(
             "SELECT key FROM prices WHERE price IS NOT NULL AND gone_since IS NULL AND (last_sale IS NULL"
             " OR last_sale >= (SELECT date(file_time, '-14 day') FROM meta))"))
+        clubs |= {(path.name.split("-")[0], club) for club, in db.execute(
+            "SELECT DISTINCT club FROM promos WHERE club IS NOT NULL")}
         db.close()
-    return sold
+    return sold, clubs
 
 
-def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Counter()) -> dict:
+CLUBS = json.loads(Path(__file__).with_name("clubs.json").read_text("utf-8"))
+
+
+def members(chain: str, club: str) -> list:
+    """The ids of the clubs in clubs.json that are each enough for this promotion. See parse.club_name."""
+    groups = {" ".join(g.split()) for g in re.split(r" / | \+ ", club)}
+    known = [c for c in CLUBS.get(chain, ()) if groups.intersection(c["groups"])]
+    # Rami Levy's "club + credit club + paid by Isracard" is for whoever holds its card.
+    return [c["id"] for c in known if c["card"] or " + " not in club]
+
+
+def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Counter(), clubs=()) -> dict:
     """Add to the existing catalog. A product or shop is never dropped here."""
     merged, branches, names = {}, {}, {}
     places = json.loads(Path(__file__).with_name("places.json").read_text("utf-8"))
@@ -163,7 +182,9 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Co
         "stores": [with_place(branches[k], places) for k in sorted(branches)],
         "towns": places["towns"],
         "staples": staples(),
-        "chains": sorted(names.items())})
+        "chains": sorted(names.items()),
+        "clubs": [(chain, c["id"], c["name"], int(c["card"])) for chain, all in CLUBS.items() for c in all],
+        "club_promos": [(chain, club, id) for chain, club in sorted(clubs) for id in members(chain, club)]})
 
 
 def load_manifest(out: Path) -> dict:

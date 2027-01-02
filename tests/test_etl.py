@@ -546,7 +546,7 @@ class Pipeline(unittest.TestCase):
         source = FakeSource(prices(item(MILK), item(PEPPER, ""), old))
         run.run("ramilevy", ["001", "002"], self.out, source=source)
         path = self.out / "catalog.sqlite.gz"
-        build.save_catalog(path, {}, [], {}, build.count_sold(self.out))
+        build.save_catalog(path, {}, [], {}, build.survey(self.out)[0])
         sold = dict(build.open_db(path).execute("SELECT key, sold FROM products"))
         self.assertEqual((sold[MILK], sold[TUNA], sorted(sold.values())), (2, 0, [0, 0, 2]))
 
@@ -562,6 +562,27 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(tries(status="missing"), (4, ["osherad"]))
         self.assertEqual(tries(status="error", file_time=ago(11)), (4, ["osherad"]))
         self.assertEqual(tries(status="ok", file_time=ago(1)), (1, []))
+
+    def test_a_pharmacy_listed_without_its_name_gets_it(self):
+        raw = b"<r><Store><StoreID>322</StoreID><StoreName>x</StoreName></Store></r>"
+        self.assertEqual([parse.parse_stores(raw, c)[0]["name"] for c in ("shufersal", "ramilevy")], ["BE x", "x"])
+
+    def test_clubs_of_the_promotions_are_in_the_catalog(self):
+        self.assertEqual(build.members("tivtaam", "המועדון החדש"), ["tivtaam-club"])
+        self.assertEqual(build.members("ramilevy", "מועדון שיווק   השקמה / מועדון חברתי"), ["ramilevy-club"])
+        self.assertEqual(build.members("ramilevy", "מועדון שיווק   השקמה + מועדון לקוחות אשראי + עיגול אגורות"),
+                         ["ramilevy-card"])
+        self.assertEqual(build.members("carrefour", "לקוח זמני אשראי / מועדון קרפור אשראי / מועדון אפליקציה"),
+                         ["carrefour-app", "carrefour-card"])
+        for chain, club in (("kingstore", "לקוחות סיטונאים / לקוחות סיטונאים סניפים"), ("freshmarket", "עובדי פז"),
+                            ("shufersal", "עמותת לשובע-אשראי + עמותת לשובע")):
+            self.assertEqual(build.members(chain, club), [])
+        path = self.out / "catalog.sqlite.gz"
+        build.save_catalog(path, {}, [], {}, clubs={("tivtaam", "המועדון החדש"), ("freshmarket", "עובדי פז")})
+        db = build.open_db(path)
+        self.assertEqual(db.execute("SELECT * FROM club_promos").fetchall(), [("tivtaam", "המועדון החדש", "tivtaam-club")])
+        self.assertIn(("victory", "victory-card", "כרטיס אשראי מקס ויקטורי", 1), db.execute("SELECT * FROM clubs").fetchall())
+        self.assertLessEqual({c for c, in db.execute("SELECT chain FROM clubs")}, set(sources.CHAINS))
 
     def test_exactly_30_percent_passes_more_is_held(self):
         ten = [item(c) for c in codes(10)]

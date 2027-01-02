@@ -139,7 +139,9 @@ def main():
     stores = [s.strip().zfill(3) for s in a.stores.split(",")] if a.stores else None
     failed = update_all([a.chain] if a.chain else CHAINS, stores, a.out, set(a.approve.split(",")))
     manifest = build.load_manifest(a.out)
-    manifest["catalog"] = build.save_catalog(a.out / "catalog.sqlite.gz", {}, [], {}, build.count_sold(a.out))
+    sold, clubs = build.survey(a.out)
+    manifest["catalog"] = build.save_catalog(a.out / "catalog.sqlite.gz", {}, [], {}, sold, clubs)
+    print("clubs not in clubs.json:", sorted(c for c in clubs if not build.members(*c)))
     build.save_manifest(a.out, manifest)
     sys.exit(f"failed: {', '.join(failed)}" if failed else 0)
 

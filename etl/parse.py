@@ -156,6 +156,11 @@ ONLINE = re.compile("^אונליין|אינטרנט")
 TYPE_IS_WRONG = ("mahsanei",)  # it marks two shops, in Lehavim and Ein Yahav, as online
 
 
+# Shufersal's Be pharmacies, which the app leaves out by their name. These five are listed without it:
+# like the other 93, they sell no fruit, vegetables, eggs, chicken or meat at all.
+BE_TOO = {"shufersal": ("322", "631", "656", "660", "672")}
+
+
 def parse_stores(raw: bytes, chain: str) -> list:
     root = parse_xml(raw)
     skip = {id(el) for sub in root.iter("subchain") for el in sub.iter("store")
@@ -173,6 +178,8 @@ def parse_stores(raw: bytes, chain: str) -> list:
                 "online": int(bool(ONLINE.search(text(el, "storename")))
                               or text(el, "storetype") == "2" and chain not in TYPE_IS_WRONG),
             }
+            if branch["store"] in BE_TOO.get(chain, ()):
+                branch["name"] = f"BE {branch['name']}"
             # Some lists have a branch several times, and only one of them in full.
             old = out.get(branch["store"])
             if not old or sum(map(bool, branch.values())) > sum(map(bool, old.values())):
