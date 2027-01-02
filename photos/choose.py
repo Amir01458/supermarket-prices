@@ -1,9 +1,11 @@
 """Which photos in Open Food Facts show the front of each of our products.
 
-python -m photos.choose catalog.sqlite.gz data_keys.gz < openfoodfacts-products.jsonl > jobs.json
+python -m photos.choose catalog.sqlite.gz data_keys.gz beauty.csv.gz products.csv.gz < openfoodfacts-products.jsonl > jobs.json
+The last two are its sister sites, for toiletries and for household goods.
 Products that already have a photo are left out: --done FOLDER
 """
 import argparse
+import csv
 import gzip
 import json
 import re
@@ -13,6 +15,7 @@ from pathlib import Path
 from etl.build import open_db
 
 CODE = re.compile(rb'"_id":"(\d+)"')  # "code" is also the name of other things in the line
+csv.field_size_limit(10**8)
 OURS_FIRST = ("he", "iw")  # the same product can have another pack abroad
 SOLD_IN = 20  # branches
 # What a person saw: {barcode: [photo number, and then as crop() returns], or null when none is good}.
@@ -73,10 +76,20 @@ def fronts(product: dict) -> list:
     return [f for i, f in enumerate(found) if f not in found[:i]]
 
 
+def sister(lines, wanted: dict) -> dict:
+    """{barcode: [[address of the finished front photo, [0]]]} from the table of a sister site."""
+    found = {}
+    for row in csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE):
+        if (code := plain(row["code"] or "")) in wanted and (row.get("image_url") or "").startswith("https://images."):
+            found[code] = [[row["image_url"], [0]]]
+    return found
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("catalog", type=Path)
     ap.add_argument("keys", type=Path)
+    ap.add_argument("sisters", type=Path, nargs="*")
     ap.add_argument("--done", type=Path)
     a = ap.parse_args()
     done = {p.stem for p in a.done.glob("*.webp")} if a.done else set()
@@ -92,8 +105,13 @@ def main():
             tries = [[raw[code][n], part] for n, part in fronts(json.loads(line)) if n in raw[code]]
             if tries:
                 jobs[wanted[code]] = tries[:6]
+    for path in a.sisters:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as lines:
+            for code, tries in sister(lines, wanted).items():
+                if wanted[code] not in BY_HAND:
+                    jobs.setdefault(wanted[code], tries)
     json.dump(jobs, sys.stdout)
-    print(len(wanted), "products,", len(raw), "have photos,", len(jobs), "a marked front", file=sys.stderr)
+    print(len(wanted), "products,", len(raw), "have photos,", len(jobs), "to cut", file=sys.stderr)
 
 
 if __name__ == "__main__":

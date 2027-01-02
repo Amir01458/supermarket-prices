@@ -36,8 +36,9 @@ jobs:
           mkdir -p done
           curl -sSf -o catalog.sqlite.gz "$SITE/catalog.sqlite.gz"
           curl -sSf -o keys.gz https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/data_keys.gz
+          for s in beauty products; do curl -sSf -o $s.csv.gz "https://static.open${s}facts.org/data/en.open${s}facts.org.products.csv.gz"; done
           curl -sSf https://openfoodfacts-ds.s3.eu-west-3.amazonaws.com/openfoodfacts-products.jsonl.gz | zcat \
-            | python -m photos.choose catalog.sqlite.gz keys.gz --done done > jobs.json
+            | python -m photos.choose catalog.sqlite.gz keys.gz beauty.csv.gz products.csv.gz --done done > jobs.json
       - uses: actions/upload-artifact@v4
         with:
           name: jobs

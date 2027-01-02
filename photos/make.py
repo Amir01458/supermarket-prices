@@ -28,7 +28,8 @@ def photos(tries: list):
     raw = {}
     for path, part in tries:
         if path not in raw:
-            with urlopen(BUCKET + path, timeout=30) as r:
+            # The sister sites have no bucket: a few hundred photos, from their site.
+            with urlopen(path if path.startswith("https:") else BUCKET + path, timeout=30) as r:
                 raw[path] = Image.open(BytesIO(r.read()))
         yield prepare(raw[path], part)
 

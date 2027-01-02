@@ -1,7 +1,8 @@
 # Photos of products
 
-`<barcode>.webp`: photos by the contributors of [Open Food Facts](https://world.openfoodfacts.org), from its
-[open data](https://world.openfoodfacts.org/data). The page of each product, with its
+`<barcode>.webp`: photos by the contributors of [Open Food Facts](https://world.openfoodfacts.org) and its sister sites
+[Open Beauty Facts](https://world.openbeautyfacts.org) and [Open Products Facts](https://world.openproductsfacts.org),
+from their [open data](https://world.openfoodfacts.org/data). The page of each product, with its
 photos and who took them: `https://world.openfoodfacts.org/product/<barcode>`.
 
 **Changed:** the background was removed, and the photos were cropped, brightened and made smaller.

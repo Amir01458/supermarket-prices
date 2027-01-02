@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from photos.choose import code_of, crop, fronts, raw_photos
+from photos.choose import code_of, crop, fronts, raw_photos, sister
 
 
 def front(n, **generation):
@@ -43,6 +43,10 @@ class Choose(unittest.TestCase):
         product = {"images": {"uploaded": {"1": {"sizes": {"full": {"w": 300, "h": 400}}}}, "selected": {"front": {
             "he": front(1, x1=10, y1=10, x2=200, y2=300)}}}}
         self.assertEqual(fronts(product), [["1", [0, 10, 10, 200, 300]], ["1", [0]]])
+
+    def test_sister_sites(self):
+        lines = ["code\turl\timage_url\n", '0123\t"x\thttps://images.a.org/1.jpg\n', "456\ty\t\n", "789\tz\thttps://images.a.org/2.jpg\n"]
+        self.assertEqual(sister(lines, {"123": "", "456": ""}), {"123": [["https://images.a.org/1.jpg", [0]]]})
 
     def test_choices_by_hand_are_well_formed(self):
         for key, choice in json.loads(Path("photos/by_hand.json").read_text()).items():
