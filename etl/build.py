@@ -39,10 +39,9 @@ CREATE TABLE chains(chain TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
 CREATE TABLE staples(name TEXT PRIMARY KEY, also TEXT, weighted INTEGER, keys TEXT);
 CREATE TABLE clubs(chain TEXT, id TEXT, name TEXT, card INTEGER, PRIMARY KEY(chain, id)) WITHOUT ROWID;
 CREATE TABLE club_promos(chain TEXT, club TEXT, id TEXT, PRIMARY KEY(chain, club, id)) WITHOUT ROWID;
-CREATE TABLE benefits(place INTEGER PRIMARY KEY, id TEXT, name TEXT, kind TEXT, about TEXT, note TEXT,
-    link TEXT);
-CREATE TABLE benefit_chains(id TEXT, chain TEXT, rate INTEGER, how TEXT, note TEXT, source TEXT,
-    checked TEXT, PRIMARY KEY(id, chain)) WITHOUT ROWID;
+CREATE TABLE benefits(place INTEGER PRIMARY KEY, id TEXT, name TEXT, kind TEXT, about TEXT, link TEXT);
+CREATE TABLE benefit_chains(id TEXT, chain TEXT, how TEXT, source TEXT, checked TEXT,
+    PRIMARY KEY(id, chain)) WITHOUT ROWID;
 """
 PRODUCT_COLS = ("key", "name", "qty", "unit", "weighted")
 STORE_COLS = ("chain", "store", "name", "address", "city", "online")
@@ -151,8 +150,8 @@ def survey(out: Path) -> tuple:
 
 
 CLUBS = json.loads(Path(__file__).with_name("clubs.json").read_text("utf-8"))
-# Consumer clubs and gift vouchers of any shop, kept by hand. A rate is in basis points, and is
-# null until the club, its card company or the voucher's issuer is seen to publish it.
+# Consumer clubs and gift vouchers of any shop, kept by hand, and the chains that are known to
+# accept them. Their discounts change without notice, so there are none here.
 BENEFITS = json.loads(Path(__file__).with_name("benefits.json").read_text("utf-8"))
 
 
@@ -192,8 +191,8 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Co
         "chains": sorted(names.items()),
         "clubs": [(chain, c["id"], c["name"], int(c["card"])) for chain, all in CLUBS.items() for c in all],
         "club_promos": [(chain, club, id) for chain, club in sorted(clubs) for id in members(chain, club)],
-        "benefits": [(i, *(b[c] for c in ("id", "name", "kind", "about", "note", "link"))) for i, b in enumerate(BENEFITS)],
-        "benefit_chains": [(b["id"], chain, *(c[k] for k in ("rate", "how", "note", "source", "checked")))
+        "benefits": [(i, *(b[c] for c in ("id", "name", "kind", "about", "link"))) for i, b in enumerate(BENEFITS)],
+        "benefit_chains": [(b["id"], chain, *(c[k] for k in ("how", "source", "checked")))
                            for b in BENEFITS for chain, c in b["chains"].items()]})
 
 
