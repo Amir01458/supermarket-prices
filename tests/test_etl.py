@@ -102,6 +102,23 @@ class Codes(unittest.TestCase):
         self.assertEqual(keys, [("ramilevy:7290002679097",)])
 
 
+    def test_the_name_comes_from_what_all_chains_write(self):
+        row = {"key": "7290000074375", "name": "אסם קרקר זהב 12*150גרם", "qty": "1", "unit": "יחידה", "weighted": 0}
+        offers = {row["key"]: {"a": (row["name"], row["qty"], row["unit"]), "b": ("קרקר זהב אסם 150 גרם", "150.00", "גרם"), "c": ("מארז במבה", "1", "")}}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "catalog.sqlite.gz"
+            build.save_catalog(path, {row["key"]: row}, [], {})
+            build.save_catalog(path, {}, [], {}, offers=offers)
+            read = lambda: build.open_db(path).execute("SELECT name, qty, unit, pack, also FROM products").fetchall()
+            first = read()
+            self.assertEqual(first, [("קרקר זהב אסם 150 גרם", "150", "גרם", 1, "")])
+            # A day when only one chain has it, and a day when none has.
+            build.save_catalog(path, {}, [], {}, offers={row["key"]: {"a": offers[row["key"]]["a"]}})
+            self.assertEqual(read(), first)
+            build.save_catalog(path, {}, [], {})
+            self.assertEqual(read(), first)
+
+
 class Files(unittest.TestCase):
     def test_windows_1255_with_namespace(self):
         xml = ('<?xml version="1.0" encoding="windows-1255"?><r xmlns="http://x/y"><Items>'
@@ -553,7 +570,7 @@ class Pipeline(unittest.TestCase):
     def test_a_site_that_empties_at_midnight_is_not_tried_again_and_again(self):
         def tries(**entry):
             with mock.patch.object(run, "run", return_value={"osherad-001": {"note": "", **entry}}) as one:
-                failed = run.update_all(["osherad"], None, self.out, set(), sleep=lambda s: None)
+                failed = run.update_all(["osherad"], None, self.out, set(), {}, sleep=lambda s: None)
             return one.call_count, failed
         now = datetime.now(ZoneInfo("Asia/Jerusalem")).replace(tzinfo=None)
         ago = lambda hours: (now - timedelta(hours=hours)).isoformat()

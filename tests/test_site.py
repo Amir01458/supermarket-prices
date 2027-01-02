@@ -108,7 +108,7 @@ class Update(unittest.TestCase):
         calls, waits, real = [], [], run.update
         run.update = lambda chain, *a: calls.append(chain) or chain == "a" or (chain == "b" and calls.count("b") == 2)
         try:
-            left = run.update_all(["a", "b", "c"], None, None, set(), sleep=waits.append)
+            left = run.update_all(["a", "b", "c"], None, None, set(), {}, sleep=waits.append)
         finally:
             run.update = real
         self.assertEqual(calls, ["a", "b", "c", "b", "c", "c", "c"])
@@ -124,7 +124,7 @@ class Update(unittest.TestCase):
                 raise OSError("chain website is down")
             run.run = broken
             try:
-                self.assertFalse(run.update("ramilevy", None, out, set()))
+                self.assertFalse(run.update("ramilevy", None, out, set(), {}))
             finally:
                 run.run = real
             self.assertEqual(json.loads((out / "manifest.json").read_text("utf-8")), before)

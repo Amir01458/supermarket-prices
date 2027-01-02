@@ -66,7 +66,7 @@ def update_store(source, chain, store, out, previous, approved=False):
     return entry, items
 
 
-def run(chain, stores, out, approve=(), source=None, workers=4):
+def run(chain, stores, out, approve=(), source=None, workers=4, offers=None):
     name, make = CHAINS[chain]
     source = source or make()
     manifest = build.load_manifest(out)
@@ -88,6 +88,9 @@ def run(chain, stores, out, approve=(), source=None, workers=4):
             for k, i in items.items():
                 if k not in products or len(i["name"]) > len(products[k]["name"]):
                     products[k] = i
+    if offers is not None:
+        for k, i in products.items():
+            offers.setdefault(k, {})[chain] = (i["name"], i["qty"], i["unit"])
     manifest["catalog"] = build.save_catalog(
         out / "catalog.sqlite.gz", products, branches, {chain: name})
     build.save_manifest(out, manifest)
@@ -102,10 +105,10 @@ def worth_another_try(entry, now) -> bool:
     return entry["status"] != "ok"
 
 
-def update(chain, stores, out, approve) -> bool:
+def update(chain, stores, out, approve, offers) -> bool:
     """One chain that fails must not stop the others, and its old files stay."""
     try:
-        result = run(chain, stores, out, approve)
+        result = run(chain, stores, out, approve, offers=offers)
     except Exception:
         traceback.print_exc()
         return False
@@ -117,13 +120,13 @@ def update(chain, stores, out, approve) -> bool:
     return sum(worth_another_try(e, now) for e in result.values()) * 2 <= len(result)
 
 
-def update_all(chains, stores, out, approve, sleep=time.sleep) -> list:
+def update_all(chains, stores, out, approve, offers, sleep=time.sleep) -> list:
     """The chains that still fail after a few tries: a website can be away for minutes."""
     left = list(chains)
     for minutes in (0, 1, 5, 10):
         if left:
             sleep(minutes * 60)
-            left = [c for c in left if not update(c, stores, out, approve)]
+            left = [c for c in left if not update(c, stores, out, approve, offers)]
     return left
 
 
@@ -137,10 +140,11 @@ def main():
     if a.stores and not a.chain:
         ap.error("--stores needs --chain")
     stores = [s.strip().zfill(3) for s in a.stores.split(",")] if a.stores else None
-    failed = update_all([a.chain] if a.chain else CHAINS, stores, a.out, set(a.approve.split(",")))
+    offers = {}
+    failed = update_all([a.chain] if a.chain else CHAINS, stores, a.out, set(a.approve.split(",")), offers)
     manifest = build.load_manifest(a.out)
     sold, clubs = build.survey(a.out)
-    manifest["catalog"] = build.save_catalog(a.out / "catalog.sqlite.gz", {}, [], {}, sold, clubs)
+    manifest["catalog"] = build.save_catalog(a.out / "catalog.sqlite.gz", {}, [], {}, sold, clubs, offers)
     print("clubs not in clubs.json:", sorted(c for c in clubs if not build.members(*c)))
     build.save_manifest(a.out, manifest)
     sys.exit(f"failed: {', '.join(failed)}" if failed else 0)

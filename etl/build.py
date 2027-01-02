@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
 
+from etl.names import best, more_words
 from etl.parse import NOT_A_SHOP, product_key
 
 MAX_DROP_PERCENT = 30
@@ -31,7 +32,7 @@ CREATE TABLE promo_items(key TEXT, promo INTEGER, PRIMARY KEY(key, promo)) WITHO
 """
 CATALOG_SCHEMA = """
 CREATE TABLE products(key TEXT PRIMARY KEY, name TEXT, qty TEXT, unit TEXT,
-    weighted INTEGER, sold INTEGER) WITHOUT ROWID;
+    weighted INTEGER, sold INTEGER, pack INTEGER, also TEXT) WITHOUT ROWID;
 CREATE TABLE stores(chain TEXT, store TEXT, name TEXT, address TEXT, city TEXT,
     online INTEGER, lat REAL, lon REAL, found_by TEXT, PRIMARY KEY(chain, store)) WITHOUT ROWID;
 CREATE TABLE towns(name TEXT PRIMARY KEY, lat REAL, lon REAL, size INTEGER) WITHOUT ROWID;
@@ -164,28 +165,39 @@ def members(chain: str, club: str) -> list:
     return [c["id"] for c in known if c["card"] or " + " not in club]
 
 
-def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Counter(), clubs=()) -> dict:
-    """Add to the existing catalog. A product or shop is never dropped here."""
-    merged, branches, names = {}, {}, {}
+def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Counter(), clubs=(), offers=None) -> dict:
+    """Add to the existing catalog. A product or shop is never dropped here.
+    offers: how each chain writes each product today, {key: {chain: (name, qty, unit)}}."""
+    merged, branches, names, extra = {}, {}, {}, {}
     places = json.loads(Path(__file__).with_name("places.json").read_text("utf-8"))
     old = open_db(path)
     if old:
         # A product that is named differently today is there under its new name too.
         merged = {r[0]: r for r in old.execute(f"SELECT {','.join(PRODUCT_COLS)} FROM products")
                   if r[0] == product_key(r[0].split(":")[0], r[0].split(":")[-1], bool(r[4]))}
+        if any(c[1] == "pack" for c in old.execute("PRAGMA table_info(products)")):
+            extra = {k: (pack, also) for k, pack, also in old.execute("SELECT key,pack,also FROM products WHERE pack > 1 OR also <> ''")}
         branches = {r[:2]: r for r in old.execute("SELECT * FROM stores") if not NOT_A_SHOP.search(r[2])}
         names = dict(old.execute("SELECT * FROM chains"))
         old.close()
+    before = set(merged)
     for key, p in products.items():
         row = tuple(p[c] for c in PRODUCT_COLS)
-        # Chains shorten names differently; the longest says the most.
-        if key not in merged or len(row[1]) > len(merged[key][1]):
-            merged[key] = row
+        merged.setdefault(key, row)
+    for key, said in (offers or {}).items():
+        said = [said[chain] for chain in sorted(said)]
+        weighted = merged[key][4]
+        # So that a name does not change whenever one chain is away. A chain may give its own code to something else.
+        if len(said) < 3 and key in before and ":" not in key:
+            said.append(merged[key][1:4])
+        name, qty, unit, pack = best(said)
+        merged[key] = (key, name or merged[key][1], qty, unit, weighted)
+        extra[key] = (1 if weighted else pack, more_words(name, said))
     for s in stores:
         branches[(s["chain"], s["store"])] = tuple(s[c] for c in STORE_COLS)
     names.update(chains)
     return save_db(path, CATALOG_SCHEMA, {
-        "products": [(*merged[k], sold[k]) for k in sorted(merged)],
+        "products": [(*merged[k], sold[k], *extra.get(k, (1, ""))) for k in sorted(merged)],
         "stores": [with_place(branches[k], places) for k in sorted(branches)],
         "towns": places["towns"],
         "staples": staples(),
