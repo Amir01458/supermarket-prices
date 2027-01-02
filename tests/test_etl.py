@@ -534,6 +534,32 @@ class FakeSource:
         return None if raw is None else ("20270101030000", raw)
 
 
+class NamesThatStay(unittest.TestCase):
+    def test_names_wait_a_week_for_a_chain_that_is_silent(self):
+        said = lambda *chains: {"1": {c: ("במבה", "80", "גרם") for c in chains}}
+        day = datetime(2027, 1, 2)
+        manifest = {}
+        self.assertFalse(build.names_stay(manifest, said("a", "b"), day))
+        self.assertTrue(build.names_stay(manifest, said("a"), day + timedelta(days=6)))
+        self.assertFalse(build.names_stay(manifest, said("a", "b", "c"), day + timedelta(days=6)))
+        self.assertTrue(build.names_stay(manifest, said("a", "b"), day + timedelta(days=12)))
+        self.assertFalse(build.names_stay(manifest, said("a", "b"), day + timedelta(days=13)))
+        self.assertFalse(build.names_stay(manifest, said("a", "b"), day + timedelta(days=14)))
+
+    def test_a_kept_name_is_not_chosen_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.sqlite.gz"
+            product = lambda name: {"7290000066318": {"key": "7290000066318", "name": name, "qty": "80", "unit": "גרם", "weighted": 0}}
+            said = lambda name: {"7290000066318": {c: (name, "80", "גרם") for c in "abc"}}
+            names = []
+            for name, choose in (("במבה אסם", True), ("חטיף במבה", False), ("חטיף במבה", True)):
+                build.save_catalog(path, product(name), [], {}, {"7290000066318": 3}, (), said(name), choose)
+                db = build.open_db(path)
+                names.append(db.execute("SELECT name FROM products").fetchone()[0])
+                db.close()
+        self.assertEqual(names, ["במבה אסם", "במבה אסם", "חטיף במבה"])
+
+
 class Pipeline(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
