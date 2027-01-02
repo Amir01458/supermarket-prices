@@ -24,7 +24,7 @@ env:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120 # it takes 30 to 40
     environment:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
@@ -51,12 +51,13 @@ jobs:
       - id: publish
         uses: actions/deploy-pages@v4
       # This commit also keeps the schedule alive: GitHub stops it after 60 quiet days.
+      # An update that waited for another one starts from an older page: the newer page wins.
       - name: Save the status page
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add STATUS.md
-          git commit -qm "Status of the data" && git pull -q --rebase && git push -q
+          git commit -qm "Status of the data" && git pull -q --rebase -X theirs && git push -q
       # GitHub sends the owner an email when an issue is opened.
       - name: Tell the owner when something needs attention
         if: always()

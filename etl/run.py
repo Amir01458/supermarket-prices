@@ -9,8 +9,9 @@ import time
 import traceback
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from . import build, parse
 from .sources import CHAINS
@@ -93,6 +94,14 @@ def run(chain, stores, out, approve=(), source=None, workers=4):
     return {f"{chain}-{s}": manifest["stores"][f"{chain}-{s}"] for s in wanted}
 
 
+def worth_another_try(entry, now) -> bool:
+    """Not for a branch whose saved prices are from the last day: some sites, such as Osher Ad's,
+    are empty from midnight until the files of the new day come."""
+    if entry["status"] == "missing" and entry.get("file_time"):
+        return now - datetime.fromisoformat(entry["file_time"]) > timedelta(hours=24)
+    return entry["status"] != "ok"
+
+
 def update(chain, stores, out, approve) -> bool:
     """One chain that fails must not stop the others, and its old files stay."""
     try:
@@ -104,7 +113,8 @@ def update(chain, stores, out, approve) -> bool:
     bad = [(s, e) for s, e in result.items() if e["status"] != "ok"]
     for sid, e in bad[:10]:
         print(f"  {sid}: {e['status']}: {e['note']}", flush=True)
-    return len(bad) * 2 <= len(result)
+    now = datetime.now(ZoneInfo("Asia/Jerusalem")).replace(tzinfo=None)
+    return sum(worth_another_try(e, now) for e in result.values()) * 2 <= len(result)
 
 
 def update_all(chains, stores, out, approve, sleep=time.sleep) -> list:

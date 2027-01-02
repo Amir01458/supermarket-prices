@@ -4,8 +4,10 @@ import json
 import re
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 from etl import build, parse, run, sources, staples
 from etl.sources import describe
@@ -547,6 +549,19 @@ class Pipeline(unittest.TestCase):
         build.save_catalog(path, {}, [], {}, build.count_sold(self.out))
         sold = dict(build.open_db(path).execute("SELECT key, sold FROM products"))
         self.assertEqual((sold[MILK], sold[TUNA], sorted(sold.values())), (2, 0, [0, 0, 2]))
+
+    def test_a_site_that_empties_at_midnight_is_not_tried_again_and_again(self):
+        def tries(**entry):
+            with mock.patch.object(run, "run", return_value={"osherad-001": {"note": "", **entry}}) as one:
+                failed = run.update_all(["osherad"], None, self.out, set(), sleep=lambda s: None)
+            return one.call_count, failed
+        now = datetime.now(ZoneInfo("Asia/Jerusalem")).replace(tzinfo=None)
+        ago = lambda hours: (now - timedelta(hours=hours)).isoformat()
+        self.assertEqual(tries(status="missing", file_time=ago(11)), (1, []))
+        self.assertEqual(tries(status="missing", file_time=ago(30)), (4, ["osherad"]))
+        self.assertEqual(tries(status="missing"), (4, ["osherad"]))
+        self.assertEqual(tries(status="error", file_time=ago(11)), (4, ["osherad"]))
+        self.assertEqual(tries(status="ok", file_time=ago(1)), (1, []))
 
     def test_exactly_30_percent_passes_more_is_held(self):
         ten = [item(c) for c in codes(10)]
