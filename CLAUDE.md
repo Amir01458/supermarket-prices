@@ -7,6 +7,7 @@
 - בדיקות: `python3 -m unittest discover -t . -s tests -b`
 - סניפים בודדים: `python3 -m etl.run --chain ramilevy --stores 005 --out data`
 - מיקומי סניפים, כשמוסיפים רשת: `python3 -m etl.locate --catalog data/catalog.sqlite.gz` (דורש `pip install pyarrow requests shapely`)
+- שם, מידה ומספר במארז נבחרים ב-`etl/names.py` ממה שכל הרשתות כותבות על אותו ברקוד
 - מוצרי יסוד (`etl/staples.json`, התאמה ידנית): `python3 -m etl.staples data` מראה בכמה סניפים כל מוצר נמכר ומחיר חציוני. שינוי שם של מוצר יסוד מנתק אותו מסלים שמורים
 - הוספת רשת: שורה ב-`CHAINS` (`etl/sources.py`), תבנית שם ב-`BRANDS` ויישובים ב-`etl/places.json` (`towns_of` לסניף בלי יישוב, `cities` לקוד יישוב), הרצה של `etl.locate`, וקודים ב-`etl/staples.json`
 - תמונות: `photos.yml`, פעם בחודש או ידנית. `photos/choose.py` בוחר, `photos/clean.py` מנקה ומסנן, `photos/finish.py` מיישר ומתקן אור, התוצאה בענף `photos`. לאתר מגיעות רק תמונות שנראו ואושרו, לפי `photos/approved.txt` (ברקוד בשורה): הבעלים רוצה שייראו כמו בחנות, לא כמו צילום ביתי. תמונה שיצאה גרועה: להוסיף את הברקוד ל-`photos/by_hand.json`, עם מספר תמונה וסיבוב, או `null` אם אין טובה
