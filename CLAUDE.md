@@ -9,7 +9,7 @@
 - מיקומי סניפים, כשמוסיפים רשת: `python3 -m etl.locate --catalog data/catalog.sqlite.gz` (דורש `pip install pyarrow requests shapely`)
 - מוצרי יסוד (`etl/staples.json`, התאמה ידנית): `python3 -m etl.staples data` מראה בכמה סניפים כל מוצר נמכר ומחיר חציוני. שינוי שם של מוצר יסוד מנתק אותו מסלים שמורים
 - הוספת רשת: שורה ב-`CHAINS` (`etl/sources.py`), תבנית שם ב-`BRANDS` ויישובים ב-`etl/places.json` (`towns_of` לסניף בלי יישוב, `cities` לקוד יישוב), הרצה של `etl.locate`, וקודים ב-`etl/staples.json`
-- תמונות: `photos.yml`, פעם בחודש או ידנית. `photos/choose.py` בוחר, `photos/clean.py` מנקה ומסנן, התוצאה בענף `photos`. תמונה שיצאה גרועה: להוסיף את הברקוד ל-`photos/bad.txt`
+- תמונות: `photos.yml`, פעם בחודש או ידנית. `photos/choose.py` בוחר, `photos/clean.py` מנקה ומסנן, התוצאה בענף `photos`. תמונה שיצאה גרועה: להוסיף את הברקוד ל-`photos/by_hand.json`, עם מספר תמונה וסיבוב, או `null` אם אין טובה
 - עדכון האתר: `update.yml`, פעמיים ביום או ידנית. אישור סניף שנעצר: השדה `approve`
 
 ## כללים

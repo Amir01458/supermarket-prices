@@ -15,7 +15,8 @@ from etl.build import open_db
 CODE = re.compile(rb'"_id":"(\d+)"')  # "code" is also the name of other things in the line
 OURS_FIRST = ("he", "iw")  # the same product can have another pack abroad
 SOLD_IN = 20  # branches
-BAD = set(Path(__file__).with_name("bad.txt").read_text().split())  # seen, and did not come out well
+# What a person saw: {barcode: [photo number, and then as crop() returns], or null when none is good}.
+BY_HAND = json.loads(Path(__file__).with_name("by_hand.json").read_text())
 
 
 def plain(code: str) -> str:
@@ -80,12 +81,14 @@ def main():
     a = ap.parse_args()
     done = {p.stem for p in a.done.glob("*.webp")} if a.done else set()
     wanted = {plain(key): key for key, in open_db(a.catalog).execute(
-        "SELECT key FROM products WHERE sold >= ? AND key NOT LIKE '%:%'", (SOLD_IN,)) if key not in done | BAD}
+        "SELECT key FROM products WHERE sold >= ? AND key NOT LIKE '%:%'", (SOLD_IN,))
+              if BY_HAND.get(key, key not in done)}
     with gzip.open(a.keys, "rt") as lines:
         raw = raw_photos(lines, wanted)
-    jobs = {}
+    jobs = {wanted[code]: [[raw[code][str(BY_HAND[wanted[code]][0])], BY_HAND[wanted[code]][1:]]]
+            for code in raw if wanted[code] in BY_HAND}
     for line in sys.stdin.buffer:
-        if (code := code_of(line)) in raw:
+        if (code := code_of(line)) in raw and wanted[code] not in jobs:
             tries = [[raw[code][n], part] for n, part in fronts(json.loads(line)) if n in raw[code]]
             if tries:
                 jobs[wanted[code]] = tries[:6]

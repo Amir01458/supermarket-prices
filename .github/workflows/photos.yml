@@ -92,9 +92,10 @@ jobs:
       - name: Publish
         run: |
           mkdir -p photos-branch && cd photos-branch && rm -rf .git
+          # Those chosen by hand are cut again each time, so that a change of mind is seen.
+          python3 -c 'import json; print(*json.load(open("../photos/by_hand.json")), sep="\n")' | while read -r key; do rm -f "$key.webp"; done
           cp ../new/*.webp . || true
           cp ../photos/LICENSE.md README.md
-          while read -r key; do rm -f "$key.webp"; done < ../photos/bad.txt
           echo "$(ls *.webp | wc -l) photos" | tee -a "$GITHUB_STEP_SUMMARY"
           git init -q -b photos && git add . 
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Photos of products"
