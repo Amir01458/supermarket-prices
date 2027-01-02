@@ -37,6 +37,12 @@ jobs:
       - name: Bring back the published data
         if: ${{ !inputs.first }}
         run: python -m etl.site restore "$SITE" --out site/v1
+      # Without them the app shows a basket in their place.
+      - name: Bring the product photos
+        run: git clone -q --depth 1 --branch photos "$REPO" site/v1/photos && rm -rf site/v1/photos/.git
+        env:
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        continue-on-error: true
       # A chain that fails keeps its old files. The report below says when that lasts too long.
       - name: Download today's prices
         run: python -m etl.run --out site/v1 --approve "$APPROVE"

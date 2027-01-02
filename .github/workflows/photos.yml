@@ -1,0 +1,103 @@
+# Once a month: clean photos for products that have none yet, from Open Food Facts, in the branch "photos".
+name: Product photos
+on:
+  schedule: # UTC
+    - cron: "17 1 9 * *"
+  workflow_dispatch:
+    inputs:
+      again:
+        description: Cut all the photos again, after a change in how it is done
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: photos
+env:
+  REPO: ${{ github.server_url }}/${{ github.repository }}
+  SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/v1
+  PARTS: 6
+jobs:
+  choose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: The photos there are
+        if: ${{ !inputs.again }}
+        run: git clone -q --depth 1 --branch photos "$REPO" done
+        continue-on-error: true # the first time there are none
+      # The bulk files, as they ask, and not their site.
+      - name: Choose the front photos
+        shell: bash # stops when a download breaks in the middle
+        run: |
+          mkdir -p done
+          curl -sSf -o catalog.sqlite.gz "$SITE/catalog.sqlite.gz"
+          curl -sSf -o keys.gz https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/data_keys.gz
+          curl -sSf https://openfoodfacts-ds.s3.eu-west-3.amazonaws.com/openfoodfacts-products.jsonl.gz | zcat \
+            | python -m photos.choose catalog.sqlite.gz keys.gz --done done > jobs.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jobs
+          path: jobs.json
+          retention-days: 3
+  cut:
+    needs: choose
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: photos/requirements.txt
+      - run: pip install -q -r photos/requirements.txt
+      - name: Get the networks
+        run: |
+          mkdir -p photos/models && cd photos/models
+          for m in isnet-general-use u2net; do curl -sSfLO "https://github.com/danielgatis/rembg/releases/download/v0.0.0/$m.onnx"; done
+          curl -sSfLO https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite
+          sha256sum -c ../models.sha256
+      - uses: actions/download-artifact@v4
+        with:
+          name: jobs
+      - run: python -m photos.make jobs.json --out cut --part ${{ matrix.part }} --of "$PARTS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cut-${{ matrix.part }}
+          path: cut
+          retention-days: 3
+          if-no-files-found: ignore
+  publish:
+    needs: cut
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - if: ${{ !inputs.again }}
+        run: git clone -q --depth 1 --branch photos "$REPO" photos-branch
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cut-*
+          path: new
+          merge-multiple: true
+      # One commit, always: old versions of pictures only take space.
+      - name: Publish
+        run: |
+          mkdir -p photos-branch && cd photos-branch && rm -rf .git
+          cp ../new/*.webp . || true
+          cp ../photos/LICENSE.md README.md
+          while read -r key; do rm -f "$key.webp"; done < ../photos/bad.txt
+          echo "$(ls *.webp | wc -l) photos" | tee -a "$GITHUB_STEP_SUMMARY"
+          git init -q -b photos && git add . 
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Photos of products"
+          git push -qf "https://x-access-token:$TOKEN@${REPO#https://}" photos
+        env:
+          TOKEN: ${{ github.token }}

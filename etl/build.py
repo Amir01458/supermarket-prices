@@ -42,6 +42,7 @@ CREATE TABLE club_promos(chain TEXT, club TEXT, id TEXT, PRIMARY KEY(chain, club
 CREATE TABLE benefits(place INTEGER PRIMARY KEY, id TEXT, name TEXT, kind TEXT, about TEXT, link TEXT);
 CREATE TABLE benefit_chains(id TEXT, chain TEXT, how TEXT, source TEXT, checked TEXT,
     PRIMARY KEY(id, chain)) WITHOUT ROWID;
+CREATE TABLE photos(key TEXT PRIMARY KEY) WITHOUT ROWID;
 """
 PRODUCT_COLS = ("key", "name", "qty", "unit", "weighted")
 STORE_COLS = ("chain", "store", "name", "address", "city", "online")
@@ -193,7 +194,9 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Co
         "club_promos": [(chain, club, id) for chain, club in sorted(clubs) for id in members(chain, club)],
         "benefits": [(i, *(b[c] for c in ("id", "name", "kind", "about", "link"))) for i, b in enumerate(BENEFITS)],
         "benefit_chains": [(b["id"], chain, *(c[k] for k in ("how", "source", "checked")))
-                           for b in BENEFITS for chain, c in b["chains"].items()]})
+                           for b in BENEFITS for chain, c in b["chains"].items()],
+        # Cut by photos.yml, which keeps them in a branch of their own. Update.yml puts them next to the catalog.
+        "photos": [(p.stem,) for p in sorted((path.parent / "photos").glob("*.webp"))]})
 
 
 def load_manifest(out: Path) -> dict:
