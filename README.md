@@ -32,7 +32,7 @@
 
 ## תמונות
 
-`photos.yml` לוקח פעם בחודש תמונות שצילמו מתנדבי [Open Food Facts](https://world.openfoodfacts.org) והאתרים האחים לטואלטיקה ולמוצרי בית, מסיר את הרקע, ושומר בענף [photos](../../tree/photos) רק את מה שיצא נקי. הרישיון [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), והפרטים ב-[photos/LICENSE.md](photos/LICENSE.md). הסימנים והעיצובים שעל האריזות שייכים לבעליהם.
+`photos.yml` לוקח פעם בחודש תמונות שצילמו מתנדבי [Open Food Facts](https://world.openfoodfacts.org) והאתרים האחים לטואלטיקה ולמוצרי בית, מסיר את הרקע, מיישר, ושומר בענף [photos](../../tree/photos). לאתר נכנסות רק תמונות שנבדקו בעין. הרישיון [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), והפרטים ב-[photos/LICENSE.md](photos/LICENSE.md). הסימנים והעיצובים שעל האריזות שייכים לבעליהם.
 
 ## מיקומי סניפים
 

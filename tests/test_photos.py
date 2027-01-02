@@ -1,7 +1,9 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
+from photos.approve import keep
 from photos.choose import code_of, crop, fronts, raw_photos, sister
 
 
@@ -47,6 +49,13 @@ class Choose(unittest.TestCase):
     def test_sister_sites(self):
         lines = ["code\turl\timage_url\n", '0123\t"x\thttps://images.a.org/1.jpg\n', "456\ty\t\n", "789\tz\thttps://images.a.org/2.jpg\n"]
         self.assertEqual(sister(lines, {"123": "", "456": ""}), {"123": [["https://images.a.org/1.jpg", [0]]]})
+
+    def test_only_approved_photos_are_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("1.webp", "2.webp", "README.md"):
+                Path(d, name).touch()
+            self.assertEqual(keep(Path(d), {"2", "3"}), (2, 1))
+            self.assertEqual({p.name for p in Path(d).iterdir()}, {"2.webp", "README.md"})
 
     def test_choices_by_hand_are_well_formed(self):
         for key, choice in json.loads(Path("photos/by_hand.json").read_text()).items():

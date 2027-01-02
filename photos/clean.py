@@ -11,7 +11,8 @@ from ai_edge_litert.interpreter import Interpreter
 from PIL import Image, ImageOps
 from scipy import ndimage
 
-SIZE = 192
+from .finish import finish
+
 AGREE = 0.85
 MODELS = Path(__file__).with_name("models")
 
@@ -49,7 +50,7 @@ class Cutter:
                 self.run(self.u2net, im, 320, (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)) > 0.5)
 
     def cut(self, im: Image.Image) -> tuple:
-        """(how good it seems, up to 1, the pack on white), or (0, None)."""
+        """(how good it seems, up to 1, the photo with all but the pack transparent), or (0, None)."""
         mask, other = self.masks(im)
         found = self.judge(im, mask, other)
         if found[1]:
@@ -60,8 +61,8 @@ class Cutter:
         if min(seen.any(0).mean(), seen.any(1).mean()) < 0.7:
             return 0, None
         wide = ImageOps.expand(im, max(im.size) // 8, "white")
-        agree, page = self.judge(wide, *self.masks(wide))
-        return agree * 0.9, page
+        agree, pack = self.judge(wide, *self.masks(wide))
+        return agree * 0.9, pack
 
     def judge(self, im: Image.Image, mask: np.ndarray, other: np.ndarray) -> tuple:
         on = mask > 0.5
@@ -80,20 +81,15 @@ class Cutter:
                 or (self.skin(im) & pack).sum() > 0.03 * pack.sum()):  # fingers
             return 0, None
         alpha = np.where(pack, np.maximum(mask, ndimage.binary_erosion(pack, iterations=2)), 0)
-        out = brighten(im, pack)
+        out = im.copy()
         out.putalpha(Image.fromarray((alpha * 255).astype(np.uint8)))
-        out = out.crop(box)
-        out.thumbnail((SIZE, SIZE), Image.LANCZOS)
-        page = Image.new("RGB", (SIZE, SIZE), "white")
-        page.paste(out, ((SIZE - out.width) // 2, (SIZE - out.height) // 2), out)
-        return agree, page
+        return agree, out
 
 
-def brighten(im: Image.Image, pack: np.ndarray) -> Image.Image:
-    """Kitchens are dark. The brightest parts of the pack become nearly white, within reason."""
-    x = np.asarray(im, np.float32)
-    top = np.percentile(x[pack].max(-1), 97)
-    return Image.fromarray(np.clip(x * min(1.5, max(1.0, 245 / top)), 0, 255).astype(np.uint8))
+def is_studio(im: Image.Image) -> bool:
+    """A few were photographed on white to begin with."""
+    x = np.asarray(im.convert("RGB")).min(-1) > 238
+    return np.mean([x[:3].mean(), x[-3:].mean(), x[:, :3].mean(), x[:, -3:].mean()]) > 0.8
 
 
 def prepare(im: Image.Image, part: list) -> Image.Image:
@@ -102,13 +98,14 @@ def prepare(im: Image.Image, part: list) -> Image.Image:
 
 
 def best(cutter: Cutter, photos) -> Image.Image | None:
-    """The first photo that is cut very well, or else the best of them."""
-    found = (0, None)
+    """A studio photo, or the first one that is cut very well, or else the best of them."""
+    photos = sorted(photos, key=lambda im: not is_studio(im))
+    found = (0, None, False)
     for im in photos:
-        found = max(found, cutter.cut(im), key=lambda f: f[0])
-        if found[0] > 0.95:
+        found = max(found, (*cutter.cut(im), is_studio(im)), key=lambda f: f[0])
+        if found[0] > 0.95 or (found[0] and found[2]):
             break
-    return found[1]
+    return found[1] and finish(found[1], found[2])
 
 
 def webp(im: Image.Image) -> bytes:
