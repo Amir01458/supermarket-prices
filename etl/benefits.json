@@ -1,0 +1,56 @@
+[
+ {"id": "hever", "name": "חבר", "kind": "club", "about": "משרתי קבע, גמלאי צה\"ל וכוחות הביטחון", "note": "בשופרסל ההנחה הופסקה ב-1.11.2024.", "chains": {
+  "ramilevy": {"rate": 500, "how": "back", "note": "החזר לכרטיס הנטען ולא הנחה במקום. רק מ-500 ₪ בתקופת חיוב, ברמי לוי ובקרפור יחד, וצריך לטעון אותו באתר של חבר.", "source": "https://www.mcc.co.il/site/pg/st_reshet_out&p1=6020", "checked": "2027-01-02"},
+  "carrefour": {"rate": 1000, "how": "back", "note": "החזר לכרטיס הנטען ולא הנחה במקום. רק מ-500 ₪ בתקופת חיוב, ברמי לוי ובקרפור יחד, וצריך לטעון אותו באתר של חבר.", "source": "https://www.poenta.co.il/article/hever-carefour/", "checked": "2027-01-02"},
+  "shukhair": {"rate": 600, "how": "bill", "note": "", "source": "https://www.mcc.co.il/site/pg/st_reshet_out&p1=5902", "checked": "2027-01-02"}}},
+ {"id": "hot", "name": "הוט", "kind": "club", "about": "מהנדסים, הנדסאים, טכנאים והייטק", "note": "ההנחה היא בחיוב החודשי, רק בתשלום בכרטיס של הוט.", "chains": {
+  "ramilevy": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "carrefour": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "hazihinam": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "dabach": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "tivtaam": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "mahsanei": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "victory": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "kingstore": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"},
+  "shukhair": {"rate": null, "how": "bill", "note": "", "source": "https://www.isracard.co.il/credit-cards/moadonhot", "checked": "2027-01-02"}}},
+ {"id": "ashmoret", "name": "אשמורת", "kind": "club", "about": "הסתדרות המורים", "note": "לפי ישראכרט: עד 10% הנחה בחיוב החודשי, תלוי ברשת.", "chains": {}},
+ {"id": "behatsdaa", "name": "בהצדעה", "kind": "club", "about": "משרתי מילואים", "note": "ארנק שנטען בהנחה. האחוז והרשתות משתנים, והם כתובים בארנק של רשתות המזון.", "chains": {}},
+ {"id": "beyachad", "name": "ביחד בשבילך", "kind": "club", "about": "ההסתדרות", "note": "", "chains": {}},
+ {"id": "kranot", "name": "קרנות השוטרים", "kind": "club", "about": "עמיתי קרנות השוטרים", "note": "", "chains": {}},
+ {"id": "tmura", "name": "תמורה", "kind": "club", "about": "ארגון המורים", "note": "", "chains": {}},
+ {"id": "tov", "name": "טוב", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "yoter", "name": "יותר", "kind": "club", "about": "חיילי חובה", "note": "", "chains": {}},
+ {"id": "yahad", "name": "יחד", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "p100", "name": "P100", "kind": "club", "about": "שוטרים, סוהרים ומשמר אזרחי", "note": "", "chains": {}},
+ {"id": "1824", "name": "1824", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "hitechzone", "name": "הייטקזון", "kind": "club", "about": "עובדי הייטק", "note": "", "chains": {}},
+ {"id": "maxexecutive", "name": "max executive", "kind": "club", "about": "עובדי ארגונים", "note": "", "chains": {}},
+ {"id": "lawyers", "name": "Extra Members", "kind": "club", "about": "לשכת עורכי הדין", "note": "", "chains": {}},
+ {"id": "hibenefit", "name": "Hi-Benefit", "kind": "club", "about": "רואי חשבון וחשבי שכר", "note": "", "chains": {}},
+ {"id": "adif", "name": "עדיף", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "top", "name": "TOP לאזרח הוותיק", "kind": "club", "about": "מגיל 65", "note": "", "chains": {}},
+ {"id": "allclub", "name": "All Club", "kind": "club", "about": "עצמאים", "note": "", "chains": {}},
+ {"id": "living", "name": "Living", "kind": "club", "about": "ישראכרט", "note": "", "chains": {}},
+ {"id": "beyond", "name": "Beyond", "kind": "club", "about": "הבנק הבינלאומי", "note": "ארנק רשתות מזון: 5% הנחה בטעינה, עד 1,500 ₪ בחודש. את שאר הרשתות רואים באתר הבנק.", "chains": {
+  "victory": {"rate": 500, "how": "load", "note": "", "source": "https://www.fibi.co.il/private/beyond/nofshonit/", "checked": "2027-01-02"}}},
+ {"id": "clalpay", "name": "Clal Pay", "kind": "club", "about": "כלל ביטוח", "note": "", "chains": {}},
+ {"id": "mafteach", "name": "מפתח דיסקונט", "kind": "club", "about": "בנק דיסקונט", "note": "", "chains": {}},
+ {"id": "wonder", "name": "Poalim Wonder", "kind": "club", "about": "בנק הפועלים", "note": "", "chains": {}},
+ {"id": "bonus", "name": "לאומי בונוס", "kind": "club", "about": "בנק לאומי", "note": "", "chains": {}},
+ {"id": "dreamcard", "name": "Dream Card", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "lifestyle", "name": "LifeStyle", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "powercard", "name": "PowerCard", "kind": "club", "about": "", "note": "", "chains": {}},
+ {"id": "cal365", "name": "Club365", "kind": "club", "about": "המשביר לצרכן", "note": "", "chains": {}},
+ {"id": "tau", "name": "TAU", "kind": "club", "about": "אוניברסיטת תל אביב", "note": "", "chains": {}},
+ {"id": "tavhazahav", "name": "תו הזהב", "kind": "voucher", "about": "שופרסל", "note": "תו שקונים בהנחה. האחוז תלוי במקום שבו קניתם אותו.", "chains": {
+  "shufersal": {"rate": null, "how": "load", "note": "", "source": "https://www.poenta.co.il/article/tav/", "checked": "2027-01-02"}}},
+ {"id": "hatavhamale", "name": "התו המלא", "kind": "voucher", "about": "רמי לוי", "note": "תו שקונים בהנחה. האחוז תלוי במקום שבו קניתם אותו.", "chains": {
+  "ramilevy": {"rate": null, "how": "load", "note": "", "source": "https://www.poenta.co.il/article/tav/", "checked": "2027-01-02"}}},
+ {"id": "tavplus", "name": "תו פלוס", "kind": "voucher", "about": "קרפור", "note": "תו שקונים בהנחה. האחוז תלוי במקום שבו קניתם אותו. לא לאלכוהול, טבק וסיגריות.", "chains": {
+  "carrefour": {"rate": null, "how": "load", "note": "", "source": "https://brand.carrefour.co.il/content/gift_card", "checked": "2027-01-02"}}},
+ {"id": "victory100", "name": "ויקטורי 100%", "kind": "voucher", "about": "כרטיס מתנה", "note": "תו שקונים בהנחה. האחוז תלוי במקום שבו קניתם אותו. לא לאלכוהול, סיגריות וטבק.", "chains": {
+  "victory": {"rate": null, "how": "load", "note": "", "source": "https://victory.co.il/", "checked": "2027-01-02"}}},
+ {"id": "mahsaneigift", "name": "כרטיס מתנה מחסני השוק", "kind": "voucher", "about": "", "note": "תו שקונים בהנחה. האחוז תלוי במקום שבו קניתם אותו.", "chains": {
+  "mahsanei": {"rate": null, "how": "load", "note": "", "source": "https://m-shuk.net/giftcard/", "checked": "2027-01-02"},
+  "bareket": {"rate": null, "how": "load", "note": "", "source": "https://m-shuk.net/giftcard/", "checked": "2027-01-02"}}}
+]

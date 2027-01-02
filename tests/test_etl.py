@@ -567,6 +567,18 @@ class Pipeline(unittest.TestCase):
         raw = b"<r><Store><StoreID>322</StoreID><StoreName>x</StoreName></Store></r>"
         self.assertEqual([parse.parse_stores(raw, c)[0]["name"] for c in ("shufersal", "ramilevy")], ["BE x", "x"])
 
+    def test_every_benefit_says_where_its_rate_is_from(self):
+        ids = [b["id"] for b in build.BENEFITS]
+        self.assertEqual(len(ids), len(set(ids)))
+        for b in build.BENEFITS:
+            self.assertIn(b["kind"], ("club", "voucher"))
+            self.assertLessEqual(set(b["chains"]), set(sources.CHAINS))
+            for c in b["chains"].values():
+                self.assertTrue(c["rate"] is None or 50 <= c["rate"] <= 2000)
+                self.assertIn(c["how"], ("bill", "load", "back"))
+                self.assertTrue(c["source"].startswith("https://"))
+                self.assertRegex(c["checked"], r"^20\d\d-\d\d-\d\d$")
+
     def test_clubs_of_the_promotions_are_in_the_catalog(self):
         self.assertEqual(build.members("tivtaam", "המועדון החדש"), ["tivtaam-club"])
         self.assertEqual(build.members("ramilevy", "מועדון שיווק   השקמה / מועדון חברתי"), ["ramilevy-club"])
@@ -583,6 +595,8 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(db.execute("SELECT * FROM club_promos").fetchall(), [("tivtaam", "המועדון החדש", "tivtaam-club")])
         self.assertIn(("victory", "victory-card", "כרטיס אשראי מקס ויקטורי", 1), db.execute("SELECT * FROM clubs").fetchall())
         self.assertLessEqual({c for c, in db.execute("SELECT chain FROM clubs")}, set(sources.CHAINS))
+        self.assertEqual(db.execute("SELECT name FROM benefits ORDER BY place").fetchone(), ("חבר",))
+        self.assertIn(("hever", "ramilevy", 500, "back"), db.execute("SELECT id, chain, rate, how FROM benefit_chains").fetchall())
 
     def test_exactly_30_percent_passes_more_is_held(self):
         ten = [item(c) for c in codes(10)]
