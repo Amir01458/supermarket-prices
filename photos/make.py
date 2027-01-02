@@ -14,6 +14,7 @@ from urllib.request import urlopen
 from PIL import Image
 
 from .clean import Cutter, best, prepare, webp
+from .finish import finish, outlined
 
 BUCKET = "https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/"  # the AWS open data programme
 cutter = None
@@ -25,19 +26,25 @@ def start():
 
 
 def photos(tries: list):
+    """Turned and cropped. One that was outlined by hand is cut as well."""
     raw = {}
     for path, part in tries:
         if path not in raw:
             # The sister sites have no bucket: a few hundred photos, from their site.
             with urlopen(path if path.startswith("https:") else BUCKET + path, timeout=30) as r:
                 raw[path] = Image.open(BytesIO(r.read()))
-        yield prepare(raw[path], part)
+        angle, *rest = part
+        if rest and isinstance(rest[0], list):
+            yield outlined(prepare(raw[path], [angle]), rest[0])
+        else:
+            yield prepare(raw[path], part)
 
 
 def one(job: tuple) -> tuple:
     key, tries = job
     try:
-        found = best(cutter, photos(tries))
+        ready = list(photos(tries))
+        found = finish(ready[0]) if ready[0].mode == "RGBA" else best(cutter, ready)
         return key, found and webp(found), None
     except Exception as e:  # one bad photo must not stop the rest
         return key, None, f"{type(e).__name__}: {e}"

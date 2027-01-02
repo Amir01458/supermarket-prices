@@ -60,4 +60,6 @@ class Choose(unittest.TestCase):
     def test_choices_by_hand_are_well_formed(self):
         for key, choice in json.loads(Path("photos/by_hand.json").read_text()).items():
             self.assertTrue(key.isdigit())
-            self.assertTrue(choice is None or (choice[1] in (0, 90, 180, 270) and len(choice) in (2, 6)), key)
+            if choice and len(choice) == 3:
+                self.assertTrue(len(choice[2]) >= 8 and len(choice[2]) % 2 == 0 and all(0 <= n <= 400 for n in choice[2]), key)
+            self.assertTrue(choice is None or (choice[1] in (0, 90, 180, 270) and len(choice) in (2, 3, 6)), key)

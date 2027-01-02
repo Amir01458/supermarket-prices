@@ -1,7 +1,7 @@
 """A pack that was cut out of a photo taken at home -> as in a shop: straight, flat, and in clean light."""
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 SIZE = 192
 MARGIN = 5
@@ -71,6 +71,15 @@ def light(rgb: np.ndarray, pack: np.ndarray) -> np.ndarray:
     L = np.clip(L + 0.5 * (L - cv2.GaussianBlur(L, (0, 0), 1.2)), 0, 100)
     lab = cv2.merge([L, (a * 1.08).astype(np.float32), (b * 1.08).astype(np.float32)])
     return np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB) * 255, 0, 255)
+
+
+def outlined(photo: Image.Image, outline: list) -> Image.Image:
+    """Cut by hand, where the networks failed. outline: x, y, x, y... in pixels of the photo."""
+    mask = Image.new("L", photo.size)
+    ImageDraw.Draw(mask).polygon(outline, fill=255)
+    photo = photo.convert("RGB")
+    photo.putalpha(mask)
+    return photo
 
 
 def finish(pack: Image.Image, studio=False) -> Image.Image:

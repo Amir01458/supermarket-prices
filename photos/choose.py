@@ -18,7 +18,8 @@ CODE = re.compile(rb'"_id":"(\d+)"')  # "code" is also the name of other things 
 csv.field_size_limit(10**8)
 OURS_FIRST = ("he", "iw")  # the same product can have another pack abroad
 SOLD_IN = 20  # branches
-# What a person saw: {barcode: [photo number, and then as crop() returns], or null when none is good}.
+# What a person saw: {barcode: [photo number, and then as crop() returns], or [photo number, angle, outline],
+# or null when none is good}.
 BY_HAND = json.loads(Path(__file__).with_name("by_hand.json").read_text())
 
 
