@@ -39,7 +39,8 @@ CREATE TABLE chains(chain TEXT PRIMARY KEY, name TEXT) WITHOUT ROWID;
 CREATE TABLE staples(name TEXT PRIMARY KEY, also TEXT, weighted INTEGER, keys TEXT);
 CREATE TABLE clubs(chain TEXT, id TEXT, name TEXT, card INTEGER, PRIMARY KEY(chain, id)) WITHOUT ROWID;
 CREATE TABLE club_promos(chain TEXT, club TEXT, id TEXT, PRIMARY KEY(chain, club, id)) WITHOUT ROWID;
-CREATE TABLE benefits(place INTEGER PRIMARY KEY, id TEXT, name TEXT, kind TEXT, about TEXT, note TEXT);
+CREATE TABLE benefits(place INTEGER PRIMARY KEY, id TEXT, name TEXT, kind TEXT, about TEXT, note TEXT,
+    link TEXT);
 CREATE TABLE benefit_chains(id TEXT, chain TEXT, rate INTEGER, how TEXT, note TEXT, source TEXT,
     checked TEXT, PRIMARY KEY(id, chain)) WITHOUT ROWID;
 """
@@ -191,7 +192,7 @@ def save_catalog(path: Path, products: dict, stores: list, chains: dict, sold=Co
         "chains": sorted(names.items()),
         "clubs": [(chain, c["id"], c["name"], int(c["card"])) for chain, all in CLUBS.items() for c in all],
         "club_promos": [(chain, club, id) for chain, club in sorted(clubs) for id in members(chain, club)],
-        "benefits": [(i, *(b[c] for c in ("id", "name", "kind", "about", "note"))) for i, b in enumerate(BENEFITS)],
+        "benefits": [(i, *(b[c] for c in ("id", "name", "kind", "about", "note", "link"))) for i, b in enumerate(BENEFITS)],
         "benefit_chains": [(b["id"], chain, *(c[k] for k in ("rate", "how", "note", "source", "checked")))
                            for b in BENEFITS for chain, c in b["chains"].items()]})
 

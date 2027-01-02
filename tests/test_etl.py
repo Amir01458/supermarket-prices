@@ -572,6 +572,7 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         for b in build.BENEFITS:
             self.assertIn(b["kind"], ("club", "voucher"))
+            self.assertRegex(b["link"], r"^(https://.+)?$")
             self.assertLessEqual(set(b["chains"]), set(sources.CHAINS))
             for c in b["chains"].values():
                 self.assertTrue(c["rate"] is None or 50 <= c["rate"] <= 2000)
@@ -596,6 +597,7 @@ class Pipeline(unittest.TestCase):
         self.assertIn(("victory", "victory-card", "כרטיס אשראי מקס ויקטורי", 1), db.execute("SELECT * FROM clubs").fetchall())
         self.assertLessEqual({c for c, in db.execute("SELECT chain FROM clubs")}, set(sources.CHAINS))
         self.assertEqual(db.execute("SELECT name FROM benefits ORDER BY place").fetchone(), ("חבר",))
+        self.assertEqual(db.execute("SELECT link FROM benefits WHERE id = 'hot'").fetchone(), ("https://www.hot.co.il/",))
         self.assertIn(("hever", "ramilevy", 500, "back"), db.execute("SELECT id, chain, rate, how FROM benefit_chains").fetchall())
 
     def test_exactly_30_percent_passes_more_is_held(self):
